@@ -68,6 +68,7 @@ func (h *Handler) RequireUser(next http.Handler) http.Handler {
 			httpx.Internal(w, h.log, err)
 			return
 		}
+		httpx.SetUser(r.Context(), u.ID)
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, u)))
 	})
 }
@@ -89,6 +90,8 @@ func (h *Handler) signup(w http.ResponseWriter, r *http.Request) {
 	if !h.handleErr(w, err) {
 		return
 	}
+	httpx.SetUser(r.Context(), sess.User.ID)
+	httpx.Event(r.Context(), h.log, "auth.signup")
 	h.setCookie(w, sess)
 	httpx.WriteJSON(w, http.StatusCreated, sess.User)
 }
@@ -99,18 +102,25 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !h.loginLimit.Allow(normalizeEmail(in.Email)) {
+		httpx.EventWarn(r.Context(), h.log, "auth.login_failed", "reason", "rate_limited")
 		httpx.WriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many attempts. Try again in a few minutes.")
 		return
 	}
 	sess, err := h.svc.Login(r.Context(), in.Email, in.Password)
+	if errors.Is(err, ErrInvalidCredentials) {
+		httpx.EventWarn(r.Context(), h.log, "auth.login_failed", "reason", "invalid_credentials")
+	}
 	if !h.handleErr(w, err) {
 		return
 	}
+	httpx.SetUser(r.Context(), sess.User.ID)
+	httpx.Event(r.Context(), h.log, "auth.login")
 	h.setCookie(w, sess)
 	httpx.WriteJSON(w, http.StatusOK, sess.User)
 }
 
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
+	httpx.Event(r.Context(), h.log, "auth.logout")
 	if token := sessionToken(r); token != "" {
 		if err := h.svc.Logout(r.Context(), token); err != nil {
 			httpx.Internal(w, h.log, err)
@@ -148,12 +158,14 @@ func (h *Handler) verifyEmail(w http.ResponseWriter, r *http.Request) {
 	}
 	err := h.svc.VerifyEmail(r.Context(), in.Token)
 	if errors.Is(err, ErrInvalidToken) {
+		httpx.EventWarn(r.Context(), h.log, "auth.verify_failed", "reason", "invalid_token")
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_token", "This verification link is invalid or has expired.")
 		return
 	}
 	if !h.handleErr(w, err) {
 		return
 	}
+	httpx.Event(r.Context(), h.log, "auth.email_verified")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -164,6 +176,9 @@ func (h *Handler) resendVerification(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := h.svc.ResendVerification(r.Context(), u)
+	if err == nil {
+		httpx.Event(r.Context(), h.log, "auth.verification_resent")
+	}
 	if errors.Is(err, ErrTooSoon) {
 		httpx.WriteError(w, http.StatusTooManyRequests, "too_soon", "We just sent one. Check your inbox, or try again in a minute.")
 		return
@@ -186,6 +201,7 @@ func (h *Handler) forgotPassword(w http.ResponseWriter, r *http.Request) {
 	if !h.handleErr(w, h.svc.RequestPasswordReset(r.Context(), in.Email)) {
 		return
 	}
+	httpx.Event(r.Context(), h.log, "auth.password_reset_requested")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -194,9 +210,14 @@ func (h *Handler) resetPassword(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &in) {
 		return
 	}
-	if !h.handleErr(w, h.svc.ResetPassword(r.Context(), in.Token, in.Password)) {
+	if err := h.svc.ResetPassword(r.Context(), in.Token, in.Password); err != nil {
+		if errors.Is(err, ErrInvalidToken) {
+			httpx.EventWarn(r.Context(), h.log, "auth.password_reset_failed", "reason", "invalid_token")
+		}
+		h.handleErr(w, err)
 		return
 	}
+	httpx.Event(r.Context(), h.log, "auth.password_reset")
 	h.clearCookie(w)
 	w.WriteHeader(http.StatusNoContent)
 }

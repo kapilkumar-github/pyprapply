@@ -27,6 +27,8 @@ func NewHandler(db *pgxpool.Pool, log *slog.Logger, code string) *Handler {
 
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/stats", h.stats)
+	mux.HandleFunc("GET /api/admin/feedback", h.pendingFeedback)
+	mux.HandleFunc("POST /api/admin/feedback/{id}/issue", h.linkFeedback)
 }
 
 // authorized reports whether the request carries the admin code. An unset code disables the endpoint.
