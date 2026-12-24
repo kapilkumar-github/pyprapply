@@ -11,7 +11,7 @@ This is the full brief for the agent that builds the product. It assumes you can
 - Starting an interview opens a side panel (section 3.1).
 - The interview screen has a workbench: text editor, code editor and whiteboard, switched from a thin icon rail (section 5).
 - HLD and LLD use the standard Excalidraw board, unchanged, so there is no new tool to learn. The design is checked outside the canvas (sections 5.1 and 5.6).
-- The user picks the length, with a recommended one already selected: 30, 45 or 60 minutes for DSA, HLD and LLD, and 15 or 30 for the other rounds. The questions fit the chosen length (sections 4.1 and 4.6).
+- The user picks the length, with a recommended one already selected: 30, 45 or 60 minutes for DSA, HLD and LLD, 30 or 45 for machine coding, and 15 or 30 for the other rounds. The questions fit the chosen length (sections 4.1 and 4.6).
 - Use is measured in monthly credits: 1 credit is 1 interview minute, and free users get 90 a month. Paid plans, including using your own OpenRouter key, come in a later phase (sections 9 and 18).
 - The interview screen opens with an explanation and a tour. The clock starts only when the user clicks **Start** (section 3.2).
 - The user's camera is optional.
@@ -64,7 +64,7 @@ A signed-in user clicks **Start interview**. A side panel asks for a resume, a j
 | Removed | Workspaces, job tracker, job matching | Decided; how to remove them is Suggested |
 | Start flow | Side panel: resume (choose or upload), job description, optional company, round | Decided |
 | Rounds | HR, hiring manager, DSA, LLD, HLD, AI engineer, machine coding | Decided |
-| Interview length | The user picks: DSA, HLD, LLD 30, 45 or 60 minutes; other rounds 15 or 30. A recommended length is pre-selected, and the questions and their level fit it | Decided; which length is recommended is Suggested |
+| Interview length | The user picks: DSA, HLD, LLD 30, 45 or 60 minutes; machine coding 30 or 45; other rounds 15 or 30. A recommended length is pre-selected, and the questions and their level fit it | Decided; which length is recommended is Suggested, except 30 for machine coding, which is Decided |
 | Before the clock | Explanation and tour on the interview screen; the timer and credits start at the Start click | Decided |
 | Difficulty | From the user's experience and the market standard | Decided; the level table is Suggested |
 | Interview screen | Text editor, LeetCode-style code editor, whiteboard; switch at any time from a thin icon rail | Decided |
@@ -160,7 +160,7 @@ Captions are always available. Every control works from the keyboard, state chan
 
 ### 4.1 The seven rounds
 
-The rounds and the lengths on offer are **[Decided]**. The recommended lengths, in bold, and the other details in this table are **[Suggested]**.
+The rounds and the lengths on offer are **[Decided]**. The recommended lengths, in bold, are **[Suggested]**, except machine coding's 30, which is **[Decided]**. The other details in this table are **[Suggested]**.
 
 | Round | Interviewer | Opens with | What it tests | Lengths to pick from | Usual in the market |
 |---|---|---|---|---|---|
@@ -170,7 +170,7 @@ The rounds and the lengths on offer are **[Decided]**. The recommended lengths, 
 | **LLD** | A senior engineer | Whiteboard, then code | Classes and responsibilities, interfaces, patterns used for a reason, extensibility, concurrency | 30, **45** or 60 min | 60 min |
 | **HLD** | A staff engineer | Whiteboard | Requirements, estimates, architecture, data, scaling, failure, trade-offs | 30, **45** or 60 min | 60 min |
 | **AI engineer** | An applied AI engineer | Conversation | LLM applications, retrieval, evaluation, agents and tools, cost, latency, safety; one design problem on the whiteboard | 15 or **30** min | 45 to 60 min |
-| **Machine coding** | A senior engineer | Code | Working, readable code in stages, tests, changing requirements | 15 or **30** (question 19) min | 60 to 90 min |
+| **Machine coding** | A senior engineer | Code | Working, readable code in stages, tests, changing requirements | **30** or 45 min | 60 to 90 min |
 
 **The interview must fit the chosen length [Decided].** Both the questions and their level change with the time. How they change is **[Suggested]**:
 
@@ -179,7 +179,7 @@ The rounds and the lengths on offer are **[Decided]**. The recommended lengths, 
 | **HR** | Introduction, reasons for moving, interest in the role | Adds career story in depth and situational questions | | |
 | **Hiring manager** | One project in depth | Adds a conflict or incident, and ownership | | |
 | **AI engineer** | One system the user built, or one topic | Adds a small design problem | | |
-| **Machine coding** | Plan and the first stage of a small problem | The first one or two stages | | |
+| **Machine coding** | | The first one or two stages | One more stage, with a changed requirement | |
 | **DSA** | | One problem, one level easier than usual, with code | One problem at the user's level, with a follow-up | Two problems, or one harder one with follow-ups |
 | **LLD** | | A small class model and one extension | Full model, key code and an extension | Adds concurrency and a changed requirement |
 | **HLD** | | One main part of a system | Whole design and one part in depth | Adds two parts in depth, failure and cost |
@@ -952,7 +952,6 @@ Don't build these now. Avoid choices that block them.
 | 16 | Is standard Excalidraw the right drawing tool? | Yes |
 | 17 | Should the own-key option still be in the first build? It was first planned for launch; the newer plan puts it after payments. | No, build it after Pro |
 | 18 | Are 90 free credits, 600 Pro credits and the two prices right? | Use them, and review after slice 0 |
-| 19 | Should machine coding offer 30, 45 and 60 minutes, like DSA? Real ones take 60 to 90. | No, 15 or 30 as decided. Lengths are data, so this is a small change |
 
 ## 21. How we'll know it works
 
