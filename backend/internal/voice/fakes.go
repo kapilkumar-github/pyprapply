@@ -146,6 +146,9 @@ type FakeConductor struct {
 
 func (f *FakeConductor) Reply(ctx context.Context, in TurnInput, out func(string) error) (openrouter.Usage, error) {
 	f.mu.Lock()
+	if in.Opening {
+		f.n = 0 // a new call starts the script again
+	}
 	reply := "Tell me more about that."
 	if f.n < len(f.Script) {
 		reply = f.Script[f.n]

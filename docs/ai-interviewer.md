@@ -121,3 +121,41 @@ Measured on a 4-core Intel Core i5 from 2017 (Geekbench 6 about 1,100 single-cor
 - One call held about 1 GB of memory (peak resident, including test audio), so plan about 1 GB per concurrent call.
 
 `scripts/hw-check.sh` runs the same measurements on any machine and ends with the most calls that kept speech faster than real time. The capacity estimate depends on the speed ratio between machines, which has to be checked by running it.
+
+## Slice 1: the first spoken interview
+
+What exists now. The hiring manager round, 15 or 30 minutes, with the whole path from the start panel to a stored transcript. It is off unless `INTERVIEW_ENABLED=true`, and `INTERVIEW_ALLOW_EMAILS` can limit it to named accounts.
+
+**Backend** (`backend/internal/interview`)
+
+- `rounds.go`: rounds as data (section 4.7 of the PRD). All seven are listed. Only a round with parts for every length it offers can be started, and `INTERVIEW_ROUNDS` picks which of those are open.
+- `level.go`: level from the latest job title and the years of dated experience, overlaps counted once. The title wins over years.
+- `resumetext.go`: the resume as the interviewer sees it. Contact details, links and anything marked hidden never leave the server, and emails, phone numbers and links in free text are removed.
+- `plan.go`: the parts of an interview and their minutes come from the round, never from a model. A model (if a key is set) only adds topics to dig into and what a strong answer shows. On any failure the built-in plan is used, so an interview always starts.
+- `store.go`, `handler.go`: every query is scoped to the signed-in user, and someone else's interview reads as 404, including its events. A one-time ticket (60 seconds, only its hash stored) opens the live call.
+- Migration `00016`: sessions, turns, tool snapshots, events and tickets, all behind row level security like the other tables.
+
+**Voice service** (`backend/cmd/voice`, `backend/internal/voice`)
+
+- A WebSocket call with a ticket as the very first message, an origin check, size limits, a queue when all call slots are busy, and `/healthz` (with a cached `?deep=1` self-test).
+- `session.go` holds the call. The server owns the clock, which starts when the ticket is accepted and only moves on a reconnect or a second tab if the first one is gone. It also handles the wait after an answer (longer when the sentence sounds unfinished), "I'm done", "Give me a moment", interruptions by speaking over the interviewer, typed answers, the five- and one-minute notices, and the closing line at the time limit without cutting anyone off mid-sentence.
+- What the interviewer said is stored as what was heard: an interrupted reply is saved up to the point it stopped (estimated from the audio sent).
+- Engines sit behind small interfaces. `VOICE_ENGINE=fake` runs everything with no models and no key. `VOICE_ENGINE=sherpa` uses Silero, Whisper and Kokoro through sherpa-onnx on `cpu` or `cuda`, ffmpeg for the browser's audio, and OpenRouter (streamed, with a backup model) for the interviewer's words.
+- Events (`speech_end`, `stt_done`, `llm_first_token`, `tts_first_audio`, `interrupted` and others) are timed on one clock, stored in batches, and also sent to the browser. Writes to the database never sit in the audio path.
+
+**Web** (`web/components/interview`, `web/lib/interview`)
+
+- Mock interview page with the list, the Start panel (resume, round, length, level, company, job description), the interview screen outside the app shell with a preparation state (what it covers, a microphone check, the privacy notice, Start), the live call (the interviewer's presence, captions, clock, notes, mute, "I'm done", "Give me a moment", typed answers, End with a confirmation, reconnect) and an ending screen with the transcript.
+- The microphone uses the browser's own echo cancellation and noise suppression. Replies play from a queue that can be dropped at once. Motion follows the real audio level and stops with reduced motion.
+
+**Tested**
+
+- Unit tests for levels, resume text, plans, phrase splitting, turn-taking and the session loop, run with the race detector. Two-account tests against a real Postgres for every route, ticket and write. A WebSocket test of the whole call against the real store.
+- The real speech models through the real adapters, on CPU and on a GPU (`VOICE_MODELS_DIR=... go test -run Sherpa ./internal/voice`).
+- The whole flow in a real browser (Chromium with a fake microphone) at desktop and phone sizes in light and dark: list, Start panel, preparation, microphone, live call, notes, ending, list again. That run found a crash in the voice service when a browser keeps streaming audio while the interview closes, now fixed and covered by a test.
+
+**Not done yet** (later slices of the PRD)
+
+- Timing against real people and a real language model: the OpenRouter conductor is written and its stream parsing is tested, but it has not run against the live service because no interview key was available. The reply-time figures in the PRD are still unmeasured end to end.
+- Interviews that are left open (a closed tab, a crash) are not closed by a timer yet; they can be resumed.
+- Credits and limits, the interview report, the tour, the camera, other rounds, the whiteboard and code tools, and removing the old features.

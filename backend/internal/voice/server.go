@@ -246,8 +246,7 @@ func (s *Server) waitForSlot(ctx context.Context, send Sender) bool {
 
 // readLoop turns WebSocket messages into session input. While the call waits in line, audio is dropped.
 func (s *Server) readLoop(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn, rs Resampler, in chan<- Inbound, queued *atomic.Bool) {
-	defer cancel()
-	defer close(in)
+	defer cancel() // the session notices through the context; the channel is never closed, because two goroutines send on it
 	for {
 		kind, data, err := conn.Read(ctx)
 		if err != nil {

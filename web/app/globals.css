@@ -292,3 +292,36 @@
     break-after: avoid;
   }
 }
+
+/* Interview presence (components/interview/presence.tsx). Transform and opacity only; --level is set from the real audio. */
+.presence-core {
+  transform: scale(calc(1 + var(--level, 0) * 0.28));
+  transition: transform 90ms linear;
+}
+.presence-halo {
+  transform: scale(calc(1 + var(--level, 0) * 0.14));
+  transition: transform 140ms linear, opacity 300ms ease-out;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .presence[data-phase="listening"] .presence-core {
+    animation: presence-breathe 3.6s ease-in-out infinite;
+  }
+  .presence[data-phase="thinking"] .presence-halo {
+    animation: presence-gather 1.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+}
+@keyframes presence-breathe {
+  50% {
+    scale: 1.045;
+  }
+}
+@keyframes presence-gather {
+  0% {
+    scale: 1.12;
+    opacity: 0.2;
+  }
+  100% {
+    scale: 0.94;
+    opacity: 1;
+  }
+}

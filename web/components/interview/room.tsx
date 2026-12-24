@@ -1,0 +1,109 @@
+"use client"
+
+import { useCallback, useEffect, useState } from "react"
+import Link from "next/link"
+import { useRouter } from "next/navigation"
+import { useQueryClient } from "@tanstack/react-query"
+import { ArrowLeft, LoaderCircle } from "lucide-react"
+
+import { Ended } from "@/components/interview/ended"
+import { Live } from "@/components/interview/live"
+import { Prep } from "@/components/interview/prep"
+import { EmptyState } from "@/components/common/empty-state"
+import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
+import { ApiError } from "@/lib/api/client"
+import { mintTicket, useInterview } from "@/lib/api/interviews"
+import { InterviewCall } from "@/lib/interview/call"
+import { useCall } from "@/lib/interview/use-call"
+
+/** The interview screen: preparation, the live call, and the end. It sits outside the app shell, full screen. */
+export function InterviewRoom({ id }: { id: string }) {
+  const router = useRouter()
+  const qc = useQueryClient()
+  const detail = useInterview(id)
+  const [call, setCall] = useState<InterviewCall | null>(null)
+  const [typedOnly, setTypedOnly] = useState(false)
+  const state = useCall(call)
+
+  // Closing the page, or leaving, drops the call without ending the interview.
+  useEffect(() => () => call?.close(), [call])
+
+  const finished = state.status === "ended"
+  useEffect(() => {
+    if (finished) void qc.invalidateQueries({ queryKey: ["interviews"] })
+  }, [finished, qc])
+
+  const leave = useCallback(() => {
+    call?.close()
+    router.push("/mock-interview")
+  }, [call, router])
+
+  const reconnect = useCallback(async () => {
+    const old = call
+    if (!old) return
+    const ticket = await mintTicket(id)
+    const next = new InterviewCall(ticket.url, ticket.ticket, old.micHandle())
+    await next.connect()
+    setCall(next)
+  }, [call, id])
+
+  if (detail.isPending) return <Loading />
+  if (detail.isError) {
+    const gone = detail.error instanceof ApiError && detail.error.status === 404
+    return (
+      <Centered>
+        <EmptyState
+          icon={ArrowLeft}
+          title={gone ? "Interview not found" : "Couldn't load this interview"}
+          description={gone ? "It may have been deleted." : "Check your connection and try again."}
+          action={
+            gone ? (
+              <Button asChild variant="outline">
+                <Link href="/mock-interview">Back to interviews</Link>
+              </Button>
+            ) : (
+              <Button type="button" variant="outline" onClick={() => detail.refetch()}>
+                Try again
+              </Button>
+            )
+          }
+        />
+      </Centered>
+    )
+  }
+
+  const d = detail.data
+  if (finished || d.session.status === "ended" || d.session.status === "failed") {
+    if (finished && d.session.status !== "ended") void detail.refetch()
+    return <Ended detail={d} />
+  }
+  if (call && (state.status === "live" || state.status === "dropped" || state.status === "failed")) {
+    return <Live call={call} detail={d} typedOnly={typedOnly} onLeave={leave} onReconnect={reconnect} />
+  }
+  return (
+    <Prep
+      detail={d}
+      onStarted={(c, typed) => {
+        setCall(c)
+        setTypedOnly(typed)
+      }}
+    />
+  )
+}
+
+function Centered({ children }: { children: React.ReactNode }) {
+  return <div className="mx-auto grid min-h-dvh w-full max-w-md place-items-center p-4">{children}</div>
+}
+
+function Loading() {
+  return (
+    <div className="mx-auto w-full max-w-5xl space-y-4 px-4 py-12" aria-busy="true">
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <LoaderCircle className="size-4 animate-spin" aria-hidden /> Loading your interview…
+      </p>
+      <Skeleton className="h-8 w-64" />
+      <Skeleton className="h-40 w-full rounded-xl" />
+    </div>
+  )
+}

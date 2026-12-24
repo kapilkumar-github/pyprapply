@@ -21,6 +21,7 @@ import {
 
 import { Logo } from "@/components/brand/logo"
 import { UserMenu } from "@/components/app/user-menu"
+import { useInterviewsAvailable } from "@/lib/api/interviews"
 import { useWorkspace } from "@/lib/api/workspaces"
 import {
   Sidebar,
@@ -123,6 +124,7 @@ function WorkspaceNav({ id, pathname }: { id: string; pathname: string }) {
 
 export function AppSidebar() {
   const pathname = usePathname()
+  const interviews = useInterviewsAvailable()
   const workspaceId = UUID.exec(pathname)?.[1]
 
   return (
@@ -138,7 +140,10 @@ export function AppSidebar() {
           <SidebarGroupLabel>Workspace</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {nav.map((item) => (
+              {nav.map((entry) => {
+                // Mock interviews open per account: until the API says so, the menu shows "Soon".
+                const item = entry.href === "/mock-interview" ? { ...entry, soon: !interviews.loading && !interviews.available } : entry
+                return (
                 <SidebarMenuItem key={item.href}>
                   {item.soon ? (
                     <SidebarMenuButton aria-disabled tooltip={`${item.title} (coming soon)`} className="opacity-60">
@@ -155,7 +160,8 @@ export function AppSidebar() {
                   )}
                   {item.soon && <SidebarMenuBadge className="text-[10px] text-muted-foreground">Soon</SidebarMenuBadge>}
                 </SidebarMenuItem>
-              ))}
+                )
+              })}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

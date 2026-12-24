@@ -1,0 +1,136 @@
+"use client"
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+
+import { ApiError, api } from "./client"
+
+export type RoundKey = "hr" | "hiring_manager" | "dsa" | "lld" | "hld" | "ai_engineer" | "machine_coding"
+export type Level = "junior" | "mid" | "senior" | "staff"
+export type InterviewStatus = "draft" | "ready" | "queued" | "live" | "ended" | "failed"
+
+export type Part = { name: string; minutes: number; goal?: string }
+
+export type RoundInfo = {
+  key: RoundKey
+  name: string
+  interviewer: string
+  summary: string
+  opens: "conversation" | "code" | "whiteboard"
+  lengths: number[]
+  recommended: number
+  available: boolean
+  parts?: Part[]
+}
+
+export type InterviewOptions = {
+  rounds: RoundInfo[]
+  levels: Level[]
+  detectedLevel?: Level
+  years?: number
+  title?: string
+}
+
+export type Interview = {
+  id: string
+  resumeId: string | null
+  round: RoundKey
+  level: Level
+  levelSource: "detected" | "chosen"
+  company: string
+  jobDescription: string
+  status: InterviewStatus
+  endReason: string
+  minutes: number
+  limitSeconds: number
+  usedSeconds: number
+  startedAt: string | null
+  endedAt: string | null
+  reportStatus: "none" | "pending" | "ready" | "failed"
+  createdAt: string
+  planReady: boolean
+}
+
+export type Turn = { seq: number; role: "interviewer" | "candidate"; text: string; startedMs: number; endedMs: number; interrupted: boolean }
+export type Artifact = { tool: "notes" | "code" | "board"; version: number; content: unknown; updatedAt: string }
+export type InterviewDetail = { session: Interview; turns: Turn[]; artifacts: Artifact[]; round: RoundInfo }
+
+export type StartInput = {
+  resumeId: string
+  round: RoundKey
+  minutes: number
+  level?: Level
+  jobDescription?: string
+  company?: string
+}
+
+const keys = {
+  all: ["interviews"] as const,
+  options: (resumeId: string) => ["interviews", "options", resumeId] as const,
+  detail: (id: string) => ["interviews", id] as const,
+}
+
+/**
+ * Whether interviews are open for this account. The API answers 404 when the feature is off or the account isn't on the list, so the
+ * menu can show "Soon" instead of a page that fails.
+ */
+export function useInterviewsAvailable() {
+  const q = useQuery({
+    queryKey: keys.options(""),
+    queryFn: () => api<InterviewOptions>("/interviews/options"),
+    retry: false,
+    staleTime: 5 * 60_000,
+  })
+  return { available: !!q.data && q.data.rounds.some((r) => r.available), loading: q.isPending }
+}
+
+export function useInterviewOptions(resumeId: string) {
+  return useQuery({
+    queryKey: keys.options(resumeId),
+    queryFn: () => api<InterviewOptions>(`/interviews/options${resumeId ? `?resumeId=${encodeURIComponent(resumeId)}` : ""}`),
+    retry: (count, err) => !(err instanceof ApiError && err.status === 404) && count < 2,
+  })
+}
+
+export function useInterviews() {
+  return useQuery({
+    queryKey: keys.all,
+    queryFn: () => api<Interview[]>("/interviews"),
+    // A new interview is prepared in the background; refresh until its questions are ready.
+    refetchInterval: (q) => (q.state.data?.some((i) => i.status === "draft") ? 2000 : false),
+  })
+}
+
+export function useInterview(id: string) {
+  return useQuery({
+    queryKey: keys.detail(id),
+    queryFn: () => api<InterviewDetail>(`/interviews/${encodeURIComponent(id)}`),
+    retry: (count, err) => !(err instanceof ApiError && err.status === 404) && count < 2,
+    refetchInterval: (q) => (q.state.data?.session.status === "draft" ? 1500 : false),
+  })
+}
+
+export function useStartInterview() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: StartInput) => api<Interview>("/interviews", "POST", input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
+  })
+}
+
+export function useDeleteInterview() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api<void>(`/interviews/${encodeURIComponent(id)}`, "DELETE"),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
+  })
+}
+
+export type Ticket = { ticket: string; url: string; expiresIn: number; limitSeconds: number }
+
+/** A one-time ticket for the live call. Asking for one is what the Start button does; the clock starts when the voice service accepts it. */
+export const mintTicket = (id: string) => api<Ticket>(`/interviews/${encodeURIComponent(id)}/ticket`, "POST")
+
+export const roundLabel = (key: RoundKey) =>
+  ({ hr: "HR", hiring_manager: "Hiring manager", dsa: "DSA", lld: "Low-level design", hld: "High-level design", ai_engineer: "AI engineer", machine_coding: "Machine coding" })[key]
+
+export const levelLabel = (l: Level) => ({ junior: "Junior", mid: "Mid-level", senior: "Senior", staff: "Staff and above" })[l]

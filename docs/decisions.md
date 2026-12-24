@@ -37,6 +37,11 @@
   `@page` rule. Chrome only ever opens `APP_URL`, never a user-supplied URL. Max 3 renders at once,
   20 s timeout, 30 per 10 min per user (or per public address). The builder saves pending edits first.
   "Print" in the document menu still uses the browser print dialog with the same print stylesheet.
+- **D23 Interviews: what the server owns.** The clock, the parts of the interview and their minutes, the ticket check and the
+  contact-detail removal are on the server; the model and the browser can't change them. A ticket lasts 60 seconds, works once, and
+  only its hash is stored. The call is a WebSocket to a separate binary (`cmd/voice`) because it needs cgo and the speech
+  libraries. What the interviewer said is stored as what was heard, so an interrupted reply is saved only up to where it stopped.
+  A new interview is prepared in the background and falls back to a built-in plan, so it always starts. See `docs/ai-interviewer.md`.
 - **D22 Interview voice measured on one CPU** (`docs/ai-interviewer.md`). sherpa-onnx (Go, cgo) runs Silero,
   Whisper and Kokoro in one process and is the chosen runtime for now. Live models: Whisper `base.en` int8 and Kokoro
   **fp32** (int8 is 2.6 times slower on this CPU). ffmpeg must run with `-probesize 32 -analyzeduration 0`, or every call

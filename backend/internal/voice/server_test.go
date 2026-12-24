@@ -255,3 +255,59 @@ type failingSTT struct{}
 func (failingSTT) Transcribe(context.Context, []float32) (string, error) {
 	return "", errors.New("down")
 }
+
+// A browser that vanishes while audio is still arriving must not crash the service (found by running the real flow in a browser).
+func TestWSAbruptCloseWhileStreamingAudio(t *testing.T) {
+	_, _, url := testServer(t, 2)
+	for i := 0; i < 5; i++ {
+		c, _ := dial(t, url, "https://app.example.com")
+		b, _ := json.Marshal(Frame{Type: MsgHello, Ticket: []string{"good", "other"}[i%2], SampleRate: 16000})
+		if i >= 2 { // tickets are single use: later rounds just exercise the hello path
+			b, _ = json.Marshal(Frame{Type: MsgHello, Ticket: "none", SampleRate: 16000})
+		}
+		_ = c.Write(context.Background(), websocket.MessageText, b)
+		go func() {
+			for j := 0; j < 50; j++ {
+				if c.Write(context.Background(), websocket.MessageBinary, make([]byte, 640)) != nil {
+					return
+				}
+			}
+		}()
+		time.Sleep(50 * time.Millisecond)
+		c.CloseNow()
+	}
+	time.Sleep(300 * time.Millisecond)
+	res, err := http.Get(strings.Replace(strings.TrimSuffix(url, "/ws"), "ws://", "http://", 1) + "/healthz")
+	if err != nil || res.StatusCode != 200 {
+		t.Fatalf("the service is not healthy after abrupt closes: %v", err)
+	}
+	res.Body.Close()
+}
+
+// The browser keeps sending microphone audio while the interview closes: nothing may send on a closed channel.
+func TestWSEndWhileAudioStillArriving(t *testing.T) {
+	_, _, url := testServer(t, 1)
+	c, _ := dial(t, url, "https://app.example.com")
+	b, _ := json.Marshal(Frame{Type: MsgHello, Ticket: "good", SampleRate: 48000}) // a browser's rate: audio goes through ffmpeg
+	_ = c.Write(context.Background(), websocket.MessageText, b)
+	next(t, c, func(f Frame) bool { return f.Type == MsgReady })
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			if c.Write(context.Background(), websocket.MessageBinary, make([]byte, 1920)) != nil {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
+	end, _ := json.Marshal(Frame{Type: MsgEnd})
+	_ = c.Write(context.Background(), websocket.MessageText, end)
+	next(t, c, func(f Frame) bool { return f.Type == MsgEnded })
+	time.Sleep(500 * time.Millisecond) // the server closes while audio is still coming in
+}
