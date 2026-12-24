@@ -1,0 +1,701 @@
+package voice
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"math"
+	"strings"
+	"sync"
+	"time"
+
+	"pypr/backend/internal/interview"
+)
+
+// Inbound is one thing from the browser: a control message or a chunk of audio already converted to 16 kHz mono.
+type Inbound struct {
+	Frame *Frame
+	PCM   []float32
+}
+
+// Sender delivers to the browser. Implementations must not block for long; a client too slow to follow is dropped.
+type Sender interface {
+	Send(Frame) error
+	SendAudio(turn int, pcm []int16) error
+}
+
+// Persist stores what happens in the call. The session never waits on it in the audio path.
+type Persist interface {
+	AppendTurn(ctx context.Context, t interview.Turn) error
+	SaveArtifact(ctx context.Context, tool string, version int, content json.RawMessage) error
+	AppendEvents(ctx context.Context, e []interview.Event) error
+	SaveUsed(ctx context.Context, seconds int) error
+	EndCall(ctx context.Context, seconds int, reason string) error
+}
+
+// Deps are the engines a call uses.
+type Deps struct {
+	NewVAD  func() VAD
+	STT     Transcriber
+	TTS     Synthesizer
+	LLM     Conductor
+	Persist Persist
+	Log     *slog.Logger
+}
+
+// Timing can be shortened in tests.
+type Timing struct {
+	EndWait, EndWaitLong time.Duration // silence before an answer counts as finished
+	BargeIn              time.Duration // speech needed during a reply to interrupt it
+	BargeThreshold       float64       // loudness (RMS) that counts as speech for interrupting
+	Hold                 time.Duration // "give me a moment"
+	Tick, SaveEvery      time.Duration
+	ClosingGrace         time.Duration // longest the closing line may take
+	LimitGrace           time.Duration // longest a reply that is being spoken may run past the time limit
+}
+
+func DefaultTiming() Timing {
+	return Timing{EndWait: DefaultEndWait, EndWaitLong: DefaultEndWaitLong, BargeIn: 250 * time.Millisecond, BargeThreshold: 0.03,
+		Hold: 60 * time.Second, Tick: time.Second, SaveEvery: 15 * time.Second, ClosingGrace: 20 * time.Second, LimitGrace: 8 * time.Second}
+}
+
+type phase int
+
+const (
+	listening phase = iota
+	thinking
+	speaking
+	closing
+)
+
+type segJob struct {
+	id    int
+	pcm   []float32
+	start int
+}
+
+type sttResult struct {
+	id   int
+	text string
+	err  error
+}
+
+type replyResult struct {
+	turn        int
+	spoken      string
+	interrupted bool
+	err         error
+	opening     bool
+}
+
+// Session is one live interview call. Run drives it until it ends.
+type Session struct {
+	call interview.Call
+	in   <-chan Inbound
+	out  Sender
+	d    Deps
+	t    Timing
+
+	limit, used0 time.Duration
+	began        time.Time
+
+	phase     phase
+	muted     bool
+	holdUntil time.Time
+	answer    []string // transcribed pieces of the current answer
+	pending   int      // segments waiting for the transcriber
+	turn      int      // interviewer turn number; also the seq of audio frames
+	seq       int      // turn sequence for storage, shared by both roles
+	history   []Msg
+	loud      time.Duration
+	chunkDur  time.Duration
+
+	vad       VAD
+	segs      chan segJob
+	results   chan sttResult
+	replies   chan replyResult
+	speakNow  chan int // the first audio of a reply is on its way: the turn number
+	cancelRep context.CancelFunc
+	replyTurn int
+	endTimer  *time.Timer
+	sentMu    sync.Mutex
+	sent      []string // phrases of the current reply that have been sent to the speaker
+	curText   string   // the phrase being spoken now
+	curSamps  int      // audio samples of it sent so far
+	doneAsked bool     // "I'm done" arrived before the transcript did
+
+	evMu     sync.Mutex // events are recorded from several goroutines
+	events   []interview.Event
+	evSeq    int
+	persistQ chan func(context.Context)
+	persistW sync.WaitGroup
+	notices  map[string]bool
+	recorded bool      // the running reply was already stored (it was interrupted)
+	limitAt  time.Time // set when the time limit is reached while the interviewer is talking: the end of the grace period
+}
+
+func NewSession(call interview.Call, in <-chan Inbound, out Sender, d Deps, t Timing) *Session {
+	return &Session{call: call, in: in, out: out, d: d, t: t,
+		limit:   time.Duration(call.LimitSeconds) * time.Second,
+		used0:   time.Duration(call.UsedSeconds) * time.Second,
+		segs:    make(chan segJob, 16),
+		results: make(chan sttResult, 16),
+		replies: make(chan replyResult, 4), speakNow: make(chan int, 4),
+		notices: map[string]bool{}, persistQ: make(chan func(context.Context), 512)}
+}
+
+func (s *Session) elapsed() time.Duration   { return s.used0 + time.Since(s.began) }
+func (s *Session) remaining() time.Duration { return s.limit - s.elapsed() }
+func (s *Session) ms() int                  { return int(time.Since(s.began).Milliseconds()) }
+
+func (s *Session) log() *slog.Logger {
+	if s.d.Log != nil {
+		return s.d.Log
+	}
+	return slog.New(slog.DiscardHandler)
+}
+
+// Run drives the call and returns why it ended: time, user, or disconnected. A disconnect leaves the interview resumable.
+func (s *Session) Run(ctx context.Context) string {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	s.began = time.Now()
+	s.vad = s.d.NewVAD()
+	s.endTimer = time.NewTimer(time.Hour)
+	s.endTimer.Stop()
+	s.startWorkers(ctx)
+
+	parts := make([]PartInfo, 0, len(s.call.Plan.Parts))
+	for _, p := range s.call.Plan.Parts {
+		parts = append(parts, PartInfo{Name: p.Name, Minutes: p.Minutes})
+	}
+	round, _ := interview.Lookup(s.call.Round)
+	if s.send(Frame{Type: MsgReady, SampleRate: s.d.TTS.SampleRate(), LimitMS: s.limit.Milliseconds(), RemainingMS: s.remaining().Milliseconds(),
+		Round: round.Name, Interviewer: round.Interviewer, Parts: parts, Resumed: s.call.UsedSeconds > 0}) != nil {
+		return "disconnected"
+	}
+	s.event("call_start", nil)
+	s.openingReply(ctx)
+
+	tick, save := time.NewTicker(s.t.Tick), time.NewTicker(s.t.SaveEvery)
+	defer tick.Stop()
+	defer save.Stop()
+	reason := "disconnected"
+loop:
+	for {
+		select {
+		case <-ctx.Done():
+			break loop
+		case m, ok := <-s.in:
+			if !ok {
+				break loop
+			}
+			if r := s.handle(ctx, m); r != "" {
+				reason = r
+				break loop
+			}
+		case r := <-s.results:
+			s.transcribed(ctx, r)
+		case t := <-s.speakNow:
+			if t == s.replyTurn && s.phase == thinking {
+				s.setPhase(speaking)
+			}
+		case r := <-s.replies:
+			if r2 := s.replyFinished(ctx, r); r2 != "" {
+				reason = r2
+				break loop
+			}
+		case <-s.endTimer.C:
+			s.maybeFinalize(ctx)
+		case <-tick.C:
+			if r := s.onTick(ctx); r != "" {
+				reason = r
+				break loop
+			}
+		case <-save.C:
+			s.flush()
+		}
+	}
+	return s.finish(ctx, reason)
+}
+
+func (s *Session) startWorkers(ctx context.Context) {
+	// One transcription worker keeps segments in order and limits the load a single call puts on the engine.
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case j := <-s.segs:
+				s.event("stt_start", map[string]any{"samples": len(j.pcm)})
+				t0 := time.Now()
+				text, err := s.d.STT.Transcribe(ctx, j.pcm)
+				s.event("stt_done", map[string]any{"ms": time.Since(t0).Milliseconds(), "chars": len(text)})
+				select {
+				case s.results <- sttResult{j.id, strings.TrimSpace(text), err}:
+				case <-ctx.Done():
+					return
+				}
+			}
+		}
+	}()
+	s.persistW.Add(1)
+	go func() { // stores in the background; the audio path never waits for the database
+		defer s.persistW.Done()
+		for f := range s.persistQ {
+			pc, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			f(pc)
+			cancel()
+		}
+	}()
+}
+
+func (s *Session) send(f Frame) error {
+	if err := s.out.Send(f); err != nil {
+		s.log().Debug("send failed", "err", err)
+		return err
+	}
+	return nil
+}
+
+func (s *Session) setPhase(p phase) {
+	s.phase = p
+	name := map[phase]string{listening: "listening", thinking: "thinking", speaking: "speaking", closing: "thinking"}[p]
+	_ = s.send(Frame{Type: MsgState, Value: name})
+}
+
+// event records something with a time, shows it in the engine room, and stores it later in a batch.
+func (s *Session) event(kind string, data map[string]any) {
+	raw, _ := json.Marshal(data)
+	s.evMu.Lock()
+	s.evSeq++
+	e := interview.Event{Seq: s.evSeq, AtMS: s.ms(), Kind: kind, Data: raw}
+	s.events = append(s.events, e)
+	s.evMu.Unlock()
+	_ = s.out.Send(Frame{Type: MsgEvent, At: int64(e.AtMS), Kind: kind, Data: raw})
+}
+
+func (s *Session) takeEvents() []interview.Event {
+	s.evMu.Lock()
+	defer s.evMu.Unlock()
+	ev := s.events
+	s.events = nil
+	return ev
+}
+
+func (s *Session) flush() {
+	ev := s.takeEvents()
+	used := int(s.elapsed().Seconds())
+	s.persistFn(false, func(c context.Context) {
+		_ = s.d.Persist.AppendEvents(c, ev)
+		_ = s.d.Persist.SaveUsed(c, used)
+	})
+}
+
+// persistFn queues a write. Writes that must not be lost wait for room; the others are dropped when the queue is full.
+func (s *Session) persistFn(critical bool, f func(context.Context)) {
+	if critical {
+		s.persistQ <- f
+		return
+	}
+	select {
+	case s.persistQ <- f:
+	default:
+		s.log().Warn("persist queue full, dropped a write")
+	}
+}
+
+func (s *Session) addTurn(role, text string, interrupted bool, startedMS int) {
+	s.seq++
+	t := interview.Turn{Seq: s.seq, Role: role, Text: text, StartedMS: startedMS, EndedMS: s.ms(), Interrupted: interrupted}
+	s.persistFn(true, func(c context.Context) { _ = s.d.Persist.AppendTurn(c, t) })
+}
+
+func (s *Session) handle(ctx context.Context, m Inbound) string {
+	if m.PCM != nil {
+		s.audio(ctx, m.PCM)
+		return ""
+	}
+	f := m.Frame
+	if f == nil {
+		return ""
+	}
+	switch f.Type {
+	case MsgAnswerDone:
+		// The last words may still be in the voice detector or the transcriber: collect them, then finish.
+		for _, sg := range s.vad.Flush() {
+			s.queue(sg)
+		}
+		if s.pending > 0 {
+			s.doneAsked = true
+		} else {
+			s.finalize(ctx)
+		}
+	case MsgHold:
+		s.holdUntil = time.Now().Add(s.t.Hold)
+		s.event("hold", nil)
+	case MsgText:
+		text := strings.TrimSpace(f.Text)
+		if text == "" || len(text) > MaxTextChars || s.phase == closing {
+			return ""
+		}
+		if s.phase == speaking || s.phase == thinking {
+			s.interrupt()
+		}
+		s.answer = append(s.answer, text)
+		s.finalize(ctx)
+	case MsgMute:
+		s.muted = f.On
+	case MsgEnd:
+		return "user"
+	case MsgArtifact:
+		if (f.Tool == "notes" || f.Tool == "code" || f.Tool == "board") && len(f.Content) <= MaxArtifactJSON && f.Version > 0 {
+			tool, v, content := f.Tool, f.Version, f.Content
+			s.persistFn(true, func(c context.Context) { _ = s.d.Persist.SaveArtifact(c, tool, v, content) })
+			_ = s.send(Frame{Type: MsgSaved, Tool: tool, Version: v})
+		}
+	case MsgTool:
+		s.event("tool", map[string]any{"name": f.Name})
+	case MsgPlayed:
+		s.event("playback", map[string]any{"turn": f.Turn, "ms": f.MS})
+	case MsgPing:
+		_ = s.send(Frame{Type: MsgPong})
+	}
+	return ""
+}
+
+func rmsDur(n int) time.Duration { return time.Duration(n) * time.Second / vadRate }
+
+// audio feeds the voice detector and watches for the candidate talking over the interviewer.
+func (s *Session) audio(ctx context.Context, pcm []float32) {
+	if s.muted || s.phase == closing {
+		return
+	}
+	d := rmsDur(len(pcm))
+	if s.phase == speaking {
+		if rms(pcm) > s.t.BargeThreshold {
+			s.loud += d
+			if s.loud >= s.t.BargeIn {
+				s.event("barge_in", nil)
+				s.interrupt()
+			}
+		} else {
+			s.loud = 0
+		}
+	} else {
+		s.loud = 0
+	}
+	wasSpeech := s.vad.IsSpeech()
+	segs := s.vad.Accept(pcm)
+	if s.vad.IsSpeech() && !wasSpeech {
+		s.event("speech_start", nil)
+		s.endTimer.Stop() // they are talking again
+	}
+	for _, sg := range segs {
+		s.queue(sg)
+	}
+}
+
+func (s *Session) queue(sg Segment) {
+	if len(sg.Samples) < vadRate/4 { // under a quarter of a second is a click or a cough, not an answer
+		return
+	}
+	s.event("speech_end", map[string]any{"ms": len(sg.Samples) * 1000 / vadRate})
+	select {
+	case s.segs <- segJob{id: s.pending, pcm: sg.Samples, start: sg.StartMS}:
+		s.pending++
+	default:
+		s.log().Warn("transcription queue full, dropped a segment")
+	}
+}
+
+func (s *Session) transcribed(ctx context.Context, r sttResult) {
+	s.pending--
+	if r.err != nil {
+		s.event("error", map[string]any{"stage": "stt"})
+		_ = s.send(Frame{Type: MsgError, Code: "stt_failed", Message: "I didn't catch that. Please say it again.", Retryable: true})
+	} else if r.text != "" {
+		s.answer = append(s.answer, r.text)
+		_ = s.send(Frame{Type: MsgCaption, Role: "candidate", Turn: s.seq + 1, Text: strings.Join(s.answer, " "), Final: false})
+		if s.phase == speaking {
+			s.interrupt() // speech got through that the energy check missed
+		}
+	}
+	if s.doneAsked && s.pending == 0 {
+		s.doneAsked = false
+		s.finalize(ctx)
+		return
+	}
+	s.armEnd()
+}
+
+// armEnd starts the silence timer that decides the answer is finished.
+func (s *Session) armEnd() {
+	if len(s.answer) == 0 || s.phase == closing {
+		return
+	}
+	wait := EndWait(strings.Join(s.answer, " "), s.t.EndWait, s.t.EndWaitLong)
+	if until := time.Until(s.holdUntil); until > wait {
+		wait = until
+	}
+	s.endTimer.Reset(wait)
+}
+
+func (s *Session) maybeFinalize(ctx context.Context) {
+	if len(s.answer) == 0 {
+		return
+	}
+	if s.pending > 0 || s.vad.IsSpeech() {
+		return // more is coming; armEnd runs again when it lands
+	}
+	if time.Now().Before(s.holdUntil) {
+		s.armEnd()
+		return
+	}
+	s.finalize(ctx)
+}
+
+// finalize takes the answer as given and starts the interviewer's reply.
+func (s *Session) finalize(ctx context.Context) {
+	if len(s.answer) == 0 || s.phase == closing {
+		return
+	}
+	s.endTimer.Stop()
+	text := strings.Join(s.answer, " ")
+	s.answer = nil
+	s.event("turn_end", map[string]any{"chars": len(text)})
+	s.history = append(s.history, Msg{Role: "user", Text: text})
+	s.addTurn("candidate", text, false, s.ms())
+	_ = s.send(Frame{Type: MsgCaption, Role: "candidate", Turn: s.seq, Text: text, Final: true})
+	s.startReply(ctx, false)
+}
+
+func (s *Session) openingReply(ctx context.Context) { s.startReply(ctx, true) }
+
+func (s *Session) startReply(ctx context.Context, opening bool) {
+	s.setPhase(thinking)
+	s.turn++
+	turn := s.turn
+	rctx, cancel := context.WithCancel(ctx)
+	s.cancelRep, s.replyTurn, s.recorded = cancel, turn, false
+	s.sentMu.Lock()
+	s.sent = nil
+	s.sentMu.Unlock()
+	in := TurnInput{System: BuildSystem(s.call, s.elapsed(), s.limit), History: append([]Msg(nil), s.history...), Opening: opening}
+	go s.runReply(rctx, turn, in, opening)
+}
+
+// runReply asks the model for the reply, cuts it into phrases, and speaks each one as soon as it is ready.
+func (s *Session) runReply(ctx context.Context, turn int, in TurnInput, opening bool) {
+	phrases := make(chan string, 16)
+	var spoke sync.WaitGroup
+	spoke.Add(1)
+	firstAudio := true
+	t0 := time.Now()
+	go func() {
+		defer spoke.Done()
+		for p := range phrases {
+			if ctx.Err() != nil {
+				continue
+			}
+			s.event("tts_start", map[string]any{"chars": len(p)})
+			s.sentMu.Lock()
+			s.curText, s.curSamps = p, 0
+			s.sentMu.Unlock()
+			err := s.d.TTS.Speak(ctx, p, func(pcm []int16) error {
+				s.sentMu.Lock()
+				s.curSamps += len(pcm)
+				s.sentMu.Unlock()
+				if firstAudio {
+					firstAudio = false
+					s.event("tts_first_audio", map[string]any{"sinceReplyMs": time.Since(t0).Milliseconds()})
+					s.replySpeaking(turn)
+				}
+				return s.out.SendAudio(turn, pcm)
+			})
+			if err == nil && ctx.Err() == nil {
+				s.sentMu.Lock()
+				s.curText = ""
+				s.sent = append(s.sent, p)
+				all := strings.Join(s.sent, " ")
+				s.sentMu.Unlock()
+				_ = s.send(Frame{Type: MsgCaption, Role: "interviewer", Turn: turn, Text: all, Final: false})
+			}
+		}
+	}()
+	var sp Splitter
+	s.event("llm_start", nil)
+	gotFirst := false
+	usage, err := s.d.LLM.Reply(ctx, in, func(text string) error {
+		if !gotFirst {
+			gotFirst = true
+			s.event("llm_first_token", map[string]any{"ms": time.Since(t0).Milliseconds()})
+		}
+		for _, p := range sp.Push(text) {
+			phrases <- p
+		}
+		return ctx.Err()
+	})
+	if err == nil {
+		if rest := sp.Flush(); rest != "" {
+			phrases <- rest
+		}
+	}
+	close(phrases)
+	spoke.Wait()
+	s.event("llm_done", map[string]any{"model": usage.Model, "promptTokens": usage.PromptTokens, "completionTokens": usage.CompletionTokens, "cost": usage.Cost})
+	s.sentMu.Lock()
+	spoken := strings.Join(s.sent, " ")
+	s.sentMu.Unlock()
+	select {
+	case s.replies <- replyResult{turn: turn, spoken: spoken, interrupted: ctx.Err() != nil, err: err, opening: opening}:
+	case <-time.After(5 * time.Second):
+	}
+}
+
+// heard is what the candidate has heard of the current reply: the finished phrases, and the part of the phrase being spoken that
+// its audio covers (estimated at about 2.6 words a second, because the speaker's real position isn't known here).
+func (s *Session) heard() string {
+	s.sentMu.Lock()
+	defer s.sentMu.Unlock()
+	out := strings.Join(s.sent, " ")
+	if s.curText != "" && s.curSamps > 0 {
+		words := strings.Fields(s.curText)
+		n := min(len(words), int(math.Ceil(float64(s.curSamps)/float64(s.d.TTS.SampleRate())*2.6)))
+		if n > 0 {
+			out = strings.TrimSpace(out + " " + strings.Join(words[:n], " "))
+		}
+	}
+	return out
+}
+
+// replySpeaking runs on the speech goroutine when the first audio of a reply is ready.
+func (s *Session) replySpeaking(turn int) {
+	select {
+	case s.speakNow <- turn:
+	default:
+	}
+}
+
+func (s *Session) interrupt() {
+	if s.cancelRep == nil || (s.phase != speaking && s.phase != thinking) {
+		return
+	}
+	s.cancelRep()
+	s.cancelRep = nil
+	s.loud = 0
+	_ = s.send(Frame{Type: MsgStopPlayback, Turn: s.replyTurn})
+	s.event("interrupted", map[string]any{"turn": s.replyTurn})
+	// What was heard so far is what the interviewer said. Store it now, so what the candidate says next comes after it.
+	spoken := s.heard()
+	s.recorded = true
+	if spoken != "" {
+		s.history = append(s.history, Msg{Role: "assistant", Text: spoken})
+		s.addTurn("interviewer", spoken, true, s.ms())
+		_ = s.send(Frame{Type: MsgCaption, Role: "interviewer", Turn: s.replyTurn, Text: spoken, Final: true})
+	}
+	s.setPhase(listening)
+}
+
+// replyFinished records what the interviewer actually said (not what was planned) and hands the floor back.
+func (s *Session) replyFinished(ctx context.Context, r replyResult) string {
+	if r.turn != s.replyTurn {
+		return ""
+	}
+	s.cancelRep = nil
+	alreadyStored := s.recorded
+	if !alreadyStored {
+		if r.err != nil && !r.interrupted {
+			s.event("error", map[string]any{"stage": "llm"})
+			_ = s.send(Frame{Type: MsgError, Code: "interviewer_unavailable", Message: "Something went wrong on my side. Say or type your answer again.", Retryable: true})
+		}
+		if r.spoken != "" {
+			s.history = append(s.history, Msg{Role: "assistant", Text: r.spoken})
+			s.addTurn("interviewer", r.spoken, r.interrupted, s.ms())
+			_ = s.send(Frame{Type: MsgCaption, Role: "interviewer", Turn: r.turn, Text: r.spoken, Final: true})
+		}
+	}
+	if !s.limitAt.IsZero() {
+		return "time" // the interviewer finished the sentence it was on; now the closing line
+	}
+	if !alreadyStored && s.phase != closing {
+		s.setPhase(listening)
+		s.armEnd() // they may have started answering while the interviewer was still talking
+	}
+	return ""
+}
+
+func (s *Session) onTick(ctx context.Context) string {
+	rem := s.remaining()
+	_ = s.send(Frame{Type: MsgTime, RemainingMS: max(rem.Milliseconds(), 0), Running: true})
+	for _, n := range []struct {
+		kind string
+		at   time.Duration
+	}{{"five_minutes", 5 * time.Minute}, {"one_minute", time.Minute}} {
+		if rem <= n.at && !s.notices[n.kind] && s.limit > n.at*2 {
+			s.notices[n.kind] = true
+			_ = s.send(Frame{Type: MsgNotice, Kind: n.kind})
+		}
+	}
+	if rem <= 0 && s.phase != closing {
+		// Nobody is cut off mid-sentence: if the interviewer is talking, let that reply end, for a few seconds at most.
+		if s.phase != speaking {
+			return "time"
+		}
+		if s.limitAt.IsZero() {
+			s.limitAt = time.Now().Add(s.t.LimitGrace)
+		}
+		if time.Now().After(s.limitAt) {
+			return "time"
+		}
+	}
+	return ""
+}
+
+// finish ends the call. At the time limit the interviewer says one fixed closing line and nobody is cut off mid-sentence.
+func (s *Session) finish(ctx context.Context, reason string) string {
+	if s.cancelRep != nil {
+		s.cancelRep()
+	}
+	s.endTimer.Stop()
+	if reason == "time" {
+		s.phase = closing
+		s.speakClosing(ctx)
+	}
+	used := int(s.elapsed().Seconds())
+	if reason != "disconnected" {
+		_ = s.send(Frame{Type: MsgState, Value: "ended"})
+		_ = s.send(Frame{Type: MsgEnded, Reason: reason})
+	}
+	s.event("call_end", map[string]any{"reason": reason})
+	ev := s.takeEvents()
+	s.persistFn(true, func(c context.Context) {
+		_ = s.d.Persist.AppendEvents(c, ev)
+		if reason == "disconnected" {
+			_ = s.d.Persist.SaveUsed(c, used)
+		} else {
+			_ = s.d.Persist.EndCall(c, used, reason)
+		}
+	})
+	close(s.persistQ)
+	s.persistW.Wait()
+	if c, ok := s.vad.(io.Closer); ok {
+		_ = c.Close()
+	}
+	return reason
+}
+
+func (s *Session) speakClosing(ctx context.Context) {
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.t.ClosingGrace)
+	defer cancel()
+	s.turn++
+	turn := s.turn
+	_ = s.send(Frame{Type: MsgState, Value: "speaking"})
+	err := s.d.TTS.Speak(cctx, ClosingLine, func(pcm []int16) error { return s.out.SendAudio(turn, pcm) })
+	if err == nil {
+		s.history = append(s.history, Msg{Role: "assistant", Text: ClosingLine})
+		s.addTurn("interviewer", ClosingLine, false, s.ms())
+		_ = s.send(Frame{Type: MsgCaption, Role: "interviewer", Turn: turn, Text: ClosingLine, Final: true})
+	}
+}

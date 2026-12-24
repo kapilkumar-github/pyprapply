@@ -1,0 +1,115 @@
+// Package interview holds the domain of AI mock interviews: rounds, levels, plans, storage and the HTTP API.
+// Audio and the live call are in internal/voice.
+package interview
+
+import "slices"
+
+// Part is one stretch of an interview. Minutes across a round's parts add up to the chosen length.
+type Part struct {
+	Name    string `json:"name"`
+	Minutes int    `json:"minutes"`
+	// Goal tells the interviewer what this part is for.
+	Goal string `json:"goal"`
+}
+
+// Round is everything that differs between rounds, as data (PRD section 4.7).
+type Round struct {
+	Key         string
+	Name        string
+	Interviewer string
+	Summary     string
+	// Opens is the tool the interview starts in: conversation, code or whiteboard.
+	Opens       string
+	Lengths     []int
+	Recommended int
+	// Parts is keyed by length in minutes. A round with no parts is not built yet and shows as "Soon".
+	Parts map[int][]Part
+	// Style is added to the interviewer's instructions.
+	Style string
+}
+
+// Implemented is true when the round has parts for every length it offers.
+func (r Round) Implemented() bool {
+	for _, l := range r.Lengths {
+		if len(r.Parts[l]) == 0 {
+			return false
+		}
+	}
+	return len(r.Lengths) > 0
+}
+
+func (r Round) AllowsLength(m int) bool { return slices.Contains(r.Lengths, m) }
+
+// order is how rounds are listed.
+var order = []string{"hr", "hiring_manager", "dsa", "lld", "hld", "ai_engineer", "machine_coding"}
+
+var rounds = map[string]Round{
+	"hr": {
+		Key: "hr", Name: "HR", Interviewer: "A recruiter for the company",
+		Summary: "Your story, why you are moving, and what you expect.",
+		Opens:   "conversation", Lengths: []int{15, 30}, Recommended: 15,
+	},
+	"hiring_manager": {
+		Key: "hiring_manager", Name: "Hiring manager", Interviewer: "An engineering manager for the role",
+		Summary: "Your real projects, ownership, conflict and judgement.",
+		Opens:   "conversation", Lengths: []int{15, 30}, Recommended: 30,
+		Style: "You are an engineering manager hiring for this role. You care about real projects, what the candidate personally did, impact with numbers, " +
+			"disagreements, incidents and judgement. Ask about specifics from their resume.",
+		Parts: map[int][]Part{
+			15: {
+				{"Introduction", 1, "Greet briefly and ask for a two-minute summary of their background."},
+				{"One project in depth", 8, "Pick the strongest project on the resume. Probe the problem, their own part, decisions, trade-offs and results with numbers."},
+				{"Ownership", 4, "Ask what they owned end to end, and what they would do differently."},
+				{"Close", 2, "Thank them, ask if they have one question for you, then end."},
+			},
+			30: {
+				{"Introduction", 2, "Greet briefly and ask for a two-minute summary of their background."},
+				{"One project in depth", 10, "Pick the strongest project on the resume. Probe the problem, their own part, decisions, trade-offs and results with numbers."},
+				{"A conflict or incident", 7, "Ask about a disagreement or a production incident. Probe what they did, what went wrong, and what changed afterwards."},
+				{"Ownership and leadership", 6, "Probe how they lead, mentor and make calls without being told. Match the depth to their level."},
+				{"Questions from the candidate", 3, "Invite their questions about the role and answer briefly and honestly. Never claim to work for the company."},
+				{"Close", 2, "Thank them and end."},
+			},
+		},
+	},
+	"dsa": {
+		Key: "dsa", Name: "DSA", Interviewer: "A senior engineer",
+		Summary: "One problem: approach, code, complexity and edge cases.",
+		Opens:   "code", Lengths: []int{30, 45, 60}, Recommended: 45,
+	},
+	"lld": {
+		Key: "lld", Name: "Low-level design", Interviewer: "A senior engineer",
+		Summary: "Classes, interfaces and how the design copes with change.",
+		Opens:   "whiteboard", Lengths: []int{30, 45, 60}, Recommended: 45,
+	},
+	"hld": {
+		Key: "hld", Name: "High-level design", Interviewer: "A staff engineer",
+		Summary: "Requirements, architecture, scale and failure.",
+		Opens:   "whiteboard", Lengths: []int{30, 45, 60}, Recommended: 45,
+	},
+	"ai_engineer": {
+		Key: "ai_engineer", Name: "AI engineer", Interviewer: "An applied AI engineer",
+		Summary: "LLM applications, retrieval, evaluation and cost.",
+		Opens:   "conversation", Lengths: []int{15, 30}, Recommended: 30,
+	},
+	"machine_coding": {
+		Key: "machine_coding", Name: "Machine coding", Interviewer: "A senior engineer",
+		Summary: "Working code in stages, with tests and changing requirements.",
+		Opens:   "code", Lengths: []int{30, 45}, Recommended: 30,
+	},
+}
+
+// Lookup returns a round by key.
+func Lookup(key string) (Round, bool) {
+	r, ok := rounds[key]
+	return r, ok
+}
+
+// All returns every round in display order.
+func All() []Round {
+	out := make([]Round, 0, len(order))
+	for _, k := range order {
+		out = append(out, rounds[k])
+	}
+	return out
+}

@@ -11,6 +11,7 @@ import (
 	"pypr/backend/internal/codeprob"
 	"pypr/backend/internal/design"
 	"pypr/backend/internal/httpx"
+	"pypr/backend/internal/interview"
 	"pypr/backend/internal/jobmatch"
 	"pypr/backend/internal/machine"
 	"pypr/backend/internal/mcq"
@@ -22,7 +23,7 @@ import (
 	"pypr/backend/internal/workspace"
 )
 
-func New(log *slog.Logger, db *pgxpool.Pool, authSvc *auth.Service, renderer pdf.Renderer, parser resumeparse.Parser, analyzer jobmatch.Analyzer, planner workspace.Planner, tutor mcq.Generator, codeRunner runner.Runner, reviewer machine.Reviewer, designAI design.Evaluator, cookieSecure bool, appURL, adminCode string, extensionIDs []string) http.Handler {
+func New(log *slog.Logger, db *pgxpool.Pool, authSvc *auth.Service, renderer pdf.Renderer, parser resumeparse.Parser, analyzer jobmatch.Analyzer, planner workspace.Planner, tutor mcq.Generator, codeRunner runner.Runner, reviewer machine.Reviewer, designAI design.Evaluator, cookieSecure bool, appURL, adminCode string, extensionIDs []string, interviewCfg interview.Config, interviewPlanner interview.Planner) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		if err := db.Ping(r.Context()); err != nil {
@@ -43,6 +44,7 @@ func New(log *slog.Logger, db *pgxpool.Pool, authSvc *auth.Service, renderer pdf
 	design.NewHandler(db, log, designAI).Register(mux, authHandler.RequireUser, authHandler.RequireVerified)
 	tracker.NewHandler(db, log, tracker.NewFetcher(nil)).Register(mux, authHandler.RequireUser, authHandler.RequireVerified)
 	mcq.NewHandler(db, log, tutor).Register(mux, authHandler.RequireUser, authHandler.RequireVerified)
+	interview.NewHandler(&interview.Store{DB: db}, log, interviewCfg, interviewPlanner).Register(mux, authHandler.RequireUser, authHandler.RequireVerified)
 	admin.NewHandler(db, log, adminCode).Register(mux)
 
 	return httpx.Logging(log, httpx.RequireJSON(mux))

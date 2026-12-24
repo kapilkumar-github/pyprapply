@@ -27,6 +27,15 @@ type Config struct {
 	CodeRunnerImage string
 	// AdminCode gates /api/admin/stats. Empty disables the endpoint.
 	AdminCode string
+	// Interview settings (docs/ai-interviewer-prd.md section 14). The feature is off unless InterviewEnabled is true.
+	InterviewEnabled     bool
+	InterviewRounds      []string
+	InterviewAllowEmails []string
+	// VoicePublicURL is the wss:// address the browser opens for the live call.
+	VoicePublicURL string
+	// InterviewOpenRouterKey is a separate key from OpenRouterKey, so a used-up cap can't break the other AI features.
+	InterviewOpenRouterKey string
+	InterviewModels        []string
 	// ExtensionIDs are the browser extension IDs allowed to connect to an account (EXTENSION_IDS, comma separated).
 	ExtensionIDs []string
 }
@@ -67,6 +76,18 @@ func Load() (Config, error) {
 			c.ExtensionIDs = append(c.ExtensionIDs, id)
 		}
 	}
+	enabled, err := strconv.ParseBool(envOr("INTERVIEW_ENABLED", "false"))
+	if err != nil {
+		return c, errors.New("INTERVIEW_ENABLED must be true or false")
+	}
+	c.InterviewEnabled = enabled
+	c.InterviewRounds = splitList(os.Getenv("INTERVIEW_ROUNDS"))
+	for _, e := range splitList(os.Getenv("INTERVIEW_ALLOW_EMAILS")) {
+		c.InterviewAllowEmails = append(c.InterviewAllowEmails, strings.ToLower(e))
+	}
+	c.VoicePublicURL = os.Getenv("VOICE_PUBLIC_URL")
+	c.InterviewOpenRouterKey = os.Getenv("INTERVIEW_OPENROUTER_API_KEY")
+	c.InterviewModels = splitList(os.Getenv("INTERVIEW_MODELS"))
 	c.OpenRouterKey = os.Getenv("OPENROUTER_API_KEY")
 	for _, m := range strings.Split(os.Getenv("OPENROUTER_MODELS"), ",") {
 		if m = strings.TrimSpace(m); m != "" {
@@ -74,6 +95,17 @@ func Load() (Config, error) {
 		}
 	}
 	return c, nil
+}
+
+// splitList reads a comma separated list, dropping blanks.
+func splitList(v string) []string {
+	var out []string
+	for _, p := range strings.Split(v, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func envOr(key, fallback string) string {

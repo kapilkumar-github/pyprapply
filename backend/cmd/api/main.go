@@ -17,9 +17,11 @@ import (
 	"pypr/backend/internal/db"
 	"pypr/backend/internal/design"
 	"pypr/backend/internal/email"
+	"pypr/backend/internal/interview"
 	"pypr/backend/internal/jobmatch"
 	"pypr/backend/internal/machine"
 	"pypr/backend/internal/mcq"
+	"pypr/backend/internal/openrouter"
 	"pypr/backend/internal/pdf"
 	"pypr/backend/internal/resumeparse"
 	"pypr/backend/internal/runner"
@@ -106,9 +108,15 @@ func run(log *slog.Logger) error {
 		codeRunner = d
 	}
 
+	interviewCfg := interview.Config{Enabled: cfg.InterviewEnabled, Rounds: cfg.InterviewRounds, AllowEmails: cfg.InterviewAllowEmails, VoiceURL: cfg.VoicePublicURL}
+	var interviewPlanner interview.Planner = interview.Fallback{}
+	if cfg.InterviewOpenRouterKey != "" {
+		interviewPlanner = interview.LLMPlanner{Client: openrouter.New(cfg.InterviewOpenRouterKey, cfg.InterviewModels).WithTimeout(25 * time.Second)}
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           server.New(log, pool, authSvc, renderer, parser, analyzer, planner, tutor, codeRunner, reviewer, designAI, cfg.CookieSecure, cfg.AppURL, cfg.AdminCode, cfg.ExtensionIDs),
+		Handler:           server.New(log, pool, authSvc, renderer, parser, analyzer, planner, tutor, codeRunner, reviewer, designAI, cfg.CookieSecure, cfg.AppURL, cfg.AdminCode, cfg.ExtensionIDs, interviewCfg, interviewPlanner),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
