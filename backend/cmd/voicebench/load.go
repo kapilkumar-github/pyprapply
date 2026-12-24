@@ -35,11 +35,13 @@ func runLoad(args []string) error {
 	ttsVariant := fs.String("tts", "int8", "Kokoro variant")
 	fs.StringVar(&provider, "provider", "cpu", `"cpu" or "cuda"`)
 	fs.StringVar(&sttProvider, "stt-provider", "", `provider for Whisper only; default is --provider`)
+	sttOnly := fs.Bool("stt-only", false, "measure Whisper and voice detection only (the machine that does speech to text and nothing else)")
 	share := fs.Bool("share", false, "all calls share one Whisper and one Kokoro, used one request at a time (needed on a GPU with little memory)")
 	fs.Parse(args)
 	if *models == "" {
 		return errors.New("--models is required")
 	}
+	var err error
 	var levels []int
 	for _, p := range splitList(*callsList) {
 		n, err := strconv.Atoi(p)
@@ -71,6 +73,8 @@ func runLoad(args []string) error {
 			if shareSTT {
 				sessions[i].stt, sessions[i].sttMu = sharedSTT, sttMu
 			}
+		} else if *sttOnly {
+			// No Kokoro per call. One is loaded below, only to make the test audio.
 		} else if sessions[i].tts, err = loadTTS(*models, *ttsVariant, *threads); err != nil {
 			return err
 		} else if *share {
@@ -88,9 +92,18 @@ func runLoad(args []string) error {
 			return err
 		}
 	}
-	clips, err := makeClips(sessions[0].tts, techSentences[:8], benchSpeakers[:1])
+	clipTTS := sessions[0].tts
+	if *sttOnly {
+		if clipTTS, err = loadTTS(*models, *ttsVariant, 4); err != nil {
+			return err
+		}
+	}
+	clips, err := makeClips(clipTTS, techSentences[:8], benchSpeakers[:1])
 	if err != nil {
 		return err
+	}
+	if *sttOnly {
+		sherpa.DeleteOfflineTts(clipTTS)
 	}
 	var background []float32 // what each call's VAD keeps listening to
 	for _, c := range clips {
@@ -98,9 +111,18 @@ func runLoad(args []string) error {
 		background = append(background, make([]float32, 8000)...)
 	}
 
-	fmt.Printf("Each call: Whisper %s, Kokoro %s, Silero; %d thread(s) per engine; %d turns; machine has %d logical CPUs available.\n\n", *stt, *ttsVariant, *threads, *turns, numCPU())
-	fmt.Println("| Calls at once | Transcribe median / p95 (ms) | First reply audio median / p95 (ms) | Both median / p95 (ms) | Slowest speech speed (audio s per s of work) | Voice activity detection keeps up |")
-	fmt.Println("|---|---|---|---|---|---|")
+	if *sttOnly {
+		fmt.Printf("Each call: Whisper %s and Silero only; %d thread(s) per engine; %d turns; machine has %d logical CPUs available.\n\n", *stt, *threads, *turns, numCPU())
+	} else {
+		fmt.Printf("Each call: Whisper %s, Kokoro %s, Silero; %d thread(s) per engine; %d turns; machine has %d logical CPUs available.\n\n", *stt, *ttsVariant, *threads, *turns, numCPU())
+	}
+	if *sttOnly {
+		fmt.Println("| Calls at once | Transcribe one segment median / p95 (ms) | Slowest Whisper speed (audio s per s of work) | Voice activity detection keeps up |")
+		fmt.Println("|---|---|---|---|")
+	} else {
+		fmt.Println("| Calls at once | Transcribe median / p95 (ms) | First reply audio median / p95 (ms) | Both median / p95 (ms) | Slowest speech speed (audio s per s of work) | Voice activity detection keeps up |")
+		fmt.Println("|---|---|---|---|---|---|")
+	}
 	sustained, broken := 0, false
 	for _, k := range levels {
 		var mu sync.Mutex
@@ -156,6 +178,15 @@ func runLoad(args []string) error {
 						s.sttMu.Unlock()
 					}
 					dSTT := time.Since(t0)
+					if *sttOnly {
+						mu.Lock()
+						sttS.add(dSTT)
+						slowest = min(slowest, c.seconds/dSTT.Seconds())
+						mu.Unlock()
+						// The user speaks the next answer, and the interviewer replies, before the next segment arrives.
+						time.Sleep(time.Duration(c.seconds*float64(time.Second)) + 8*time.Second)
+						continue
+					}
 					t1 := time.Now()
 					if s.ttsMu != nil {
 						s.ttsMu.Lock()
@@ -185,12 +216,26 @@ func runLoad(args []string) error {
 			keeps = "no"
 		}
 		// A level is sustained when speech is never slower than real time and voice detection keeps up; stop at the first failure.
+		if *sttOnly {
+			// Speech to text only: a level holds when the slowest 5% of segments still decode in 2.5 s and voice detection keeps up.
+			if !broken && sttS.pct(95) < 2500*time.Millisecond && !vadLate {
+				sustained = k
+			} else {
+				broken = true
+			}
+			fmt.Printf("| %d | %s / %s | %.1f | %s |\n", k, ms(sttS.pct(50)), ms(sttS.pct(95)), slowest, keeps)
+			continue
+		}
 		if !broken && slowest >= 1.0 && !vadLate {
 			sustained = k
 		} else {
 			broken = true
 		}
 		fmt.Printf("| %d | %s / %s | %s / %s | %s / %s | %.1f | %s |\n", k, ms(sttS.pct(50)), ms(sttS.pct(95)), ms(ttsS.pct(50)), ms(ttsS.pct(95)), ms(both.pct(50)), ms(both.pct(95)), slowest, keeps)
+	}
+	if *sttOnly {
+		fmt.Printf("\nMost calls at once with the slowest 5%% of segments under 2.5 s and voice detection keeping up: %d (of %d tried).\n", sustained, maxCalls)
+		return nil
 	}
 	fmt.Printf("\nMost calls at once with speech never slower than real time and voice detection keeping up: %d (of %d tried).\n", sustained, maxCalls)
 	return nil
