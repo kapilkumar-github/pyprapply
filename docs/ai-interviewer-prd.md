@@ -7,10 +7,12 @@ This is the full brief for the agent that builds the product. It assumes you can
 **What changed since version 1** (the first commit of this file):
 
 - The product is reduced to two things: resumes and mock interviews. Workspaces, the job tracker and job matching go (section 13).
-- There are six interview rounds instead of one Staff Backend interviewer. Level now comes from the user's experience.
+- There are seven interview rounds, including HR, instead of one Staff Backend interviewer. Level now comes from the user's experience.
 - Starting an interview opens a side panel (section 3.1).
 - The interview screen has a workbench: text editor, code editor and whiteboard, switched from a thin icon rail (section 5).
 - HLD and LLD use the standard Excalidraw board, unchanged, so there is no new tool to learn. The design is checked outside the canvas (sections 5.1 and 5.6).
+- HR and hiring manager interviews last 10 minutes, all others 30. Free users get 35 minutes in any 24 hours, across as many interviews as they like (section 9).
+- The interview screen opens with an explanation and a tour. The clock starts only when the user clicks **Start** (section 3.2).
 - The user's camera is optional.
 - There is a motion and design section with recommended agent skills (section 12).
 
@@ -32,7 +34,7 @@ Read these first: `CLAUDE.md` (user data isolation is a hard rule), `docs/archit
 
 pyprapply becomes a focused product: **build a resume, then practise the interviews it gets you.**
 
-A signed-in user clicks **Start interview**. A side panel asks for a resume, a job description, optionally a company, and the round. They then have a spoken interview with an AI interviewer who asks about their real experience, follows up and challenges vague answers. When the talk turns to code or design, they switch to a code editor or whiteboard beside the conversation, and the interviewer can see that work and discuss it. Afterwards they get a feedback report that quotes what they said. An "engine room" shows what each part of the system is doing and how long it took.
+A signed-in user clicks **Start interview**. A side panel asks for a resume, a job description, optionally a company, and the round. The interview screen explains what will happen and gives a short tour. When the user clicks **Start**, the clock starts and they have a spoken interview with an AI interviewer who asks about their real experience, follows up and challenges vague answers. When the talk turns to code or design, they switch to a code editor or whiteboard beside the conversation, and the interviewer can see that work and discuss it. Afterwards they get a feedback report that quotes what they said. An "engine room" shows what each part of the system is doing and how long it took.
 
 ### Goals
 
@@ -40,7 +42,7 @@ A signed-in user clicks **Start interview**. A side panel asks for a resume, a j
 2. Replies quick enough for natural conversation, on a server with no GPU.
 3. Feedback that is specific, evidence-based and useful for the next attempt.
 4. An interface people remember: fluid, polished and clearly part of the existing design.
-5. Predictable cost: hard limits per interview, per user and per day.
+5. Predictable cost: hard limits per interview, per user and for the whole platform.
 6. A view of the pipeline that shows only real, measured data.
 
 ### Not in this version
@@ -59,7 +61,9 @@ A signed-in user clicks **Start interview**. A side panel asks for a resume, a j
 | Product scope | Resumes and mock interviews only | Decided |
 | Removed | Workspaces, job tracker, job matching | Decided; how to remove them is Suggested |
 | Start flow | Side panel: resume (choose or upload), job description, optional company, round | Decided |
-| Rounds | Hiring manager, DSA, LLD, HLD, AI engineer, machine coding | Decided |
+| Rounds | HR, hiring manager, DSA, LLD, HLD, AI engineer, machine coding | Decided |
+| Interview length | HR and hiring manager 10 minutes, every other round 30 | Decided |
+| Before the clock | Explanation and tour on the interview screen; the timer and the free minutes start at the Start click | Decided |
 | Difficulty | From the user's experience and the market standard | Decided; the level table is Suggested |
 | Interview screen | Text editor, LeetCode-style code editor, whiteboard; switch at any time from a thin icon rail | Decided |
 | HLD and LLD drawing | A tool people already meet in real interviews, with nothing new to learn; diagrams are checked | Decided; standard Excalidraw, and the way of checking, are Suggested |
@@ -73,7 +77,7 @@ A signed-in user clicks **Start interview**. A side panel asks for a resume, a j
 | Main model | `deepseek/deepseek-v4.1-flash-1214` | Decided, pending the benchmark |
 | Backup model | `qwen/qwen4-35b-a3b` | Decided, pending the benchmark |
 | Model reasoning | Off for live replies | Suggested |
-| Free access | One 15-minute interview a day, sign-in required | Decided; whether every round fits is Open |
+| Free access | 35 minutes in any 24 hours, shared across interviews, sign-in required. At the limit, the interview closes and the report is made | Decided; how the 24 hours are counted is Suggested |
 | More access | The user connects their own OpenRouter account and can choose a model | Decided |
 | Engine room | Users can see what is happening behind the scenes | Decided; its contents are Suggested |
 
@@ -88,17 +92,30 @@ A signed-in user clicks **Start interview**. A side panel asks for a resume, a j
 | **Resume** | Choose from the user's resumes, latest first, or upload one here. `UploadResumeButton` already accepts `onImported`, so the user stays in the panel. Reading a file can take up to a minute, so the other fields stay usable. |
 | **Job description** | Paste text, up to 20,000 characters. If it's empty, say that the interview will use a general role for their level. **[Suggested: optional]** |
 | **Company** | Optional: "Preparing for a specific company?" Search a short list or type any name (section 4.4). |
-| **Round** | Six cards with an icon, one line on what to expect, and the length. |
+| **Round** | Seven cards with an icon, one line on what to expect, and the length (10 or 30 minutes). |
 | **Level** | "Set to Senior, from about 7 years of experience". The user can change it. **[Suggested]** |
-| **Camera** | Off by default (section 3.3). |
-| **Access** | "1 free interview today, 15 minutes" or "Using your OpenRouter account", and when it resets. |
+| **Access** | "35 free minutes left" or "Using your OpenRouter account". When some are used, also when the next minutes come back. |
 
-- The primary button is **Continue**. It creates the interview, starts preparing the questions, and shows the mic check while they are prepared, so waiting time is used.
-- **Mic check:** ask for permission after a click, show a live level, play a short voice sample, recommend headphones.
-- **Notice before the first call:** "Your voice is processed on our server and isn't stored. The text of your answers, your code and diagrams, and parts of your resume and the job description go to an AI provider through OpenRouter. The transcript and your work are saved to your account until you delete them."
+- The primary button is **Start interview**. It works once the required fields are filled, creates the interview, starts preparing the questions and opens the interview screen. **It doesn't start the clock.**
+- **[Suggested]** If fewer free minutes are left than the round needs, say so before the user goes on: "You have 12 free minutes left and this round is 30. It will stop at 12 minutes, and you'll still get feedback." Offer to go on, pick a 10-minute round, wait until a shown time, or connect an OpenRouter account. Under 3 minutes left, an interview can't start.
 - Closing the panel keeps what was entered until the page is reloaded.
 
 ### 3.2 Interview: `/interview/[id]`, full screen, outside the `(shell)` group
+
+#### Before the clock starts **[Decided]**
+
+The screen opens in a preparation state. Nothing here uses interview time or free minutes.
+
+1. **What is going to happen:** the round, the interviewer, the length, the parts of the interview, how to answer, and that a report follows.
+2. **Tour:** a short walk over the real screen, pointing at the interviewer, the captions, the rail and each tool, the timer, and the mute, "I'm done" and end buttons. **[Suggested]** About five stops, each one sentence, with Next, Back and Skip. Users who have finished an interview go straight to step 3 and can replay the tour. Point at Excalidraw's toolbar, but don't teach it.
+3. **Get ready [Suggested]:** ask for the microphone after a click, show a live level, play a short voice sample and recommend headphones. Offer the optional camera (section 3.3). Meanwhile the server finishes the question plan and prepares the interviewer's first sentence.
+4. **Start:** shows the time this interview can last. It is enabled when the questions are ready and the mic works, or typed answers are chosen. If the plan takes more than about 20 seconds, use the built-in one.
+
+- **Notice, shown above Start:** "Your voice is processed on our server and isn't stored. The text of your answers, your code and diagrams, and parts of your resume and the job description go to an AI provider through OpenRouter. The transcript and your work are saved to your account until you delete them."
+- **The clock** starts when the user clicks **Start**. **[Suggested]** The seconds needed to connect, and any time in a queue, aren't counted. Say so if there is a queue.
+- Leaving before **Start** uses nothing. The prepared interview stays in the list and can be started later.
+
+#### During the interview
 
 Layout on desktop, left to right:
 
@@ -112,12 +129,13 @@ On phones the rail becomes a bottom bar, and the interviewer shrinks to a strip 
 - Remaining time, live captions for both sides, mute, end (with a confirmation).
 - **"I'm done"** ends the answer at once. **"Give me a moment"** stops the interviewer from cutting in for up to 60 seconds. **[Suggested]** These are the safety valve for imperfect turn detection.
 - **Typed answers** as a fallback when the mic fails or the user can't speak. **[Suggested]**
-- At 2 minutes left the interviewer starts to wrap up. At the limit the current sentence finishes and the call closes politely.
-- If the connection drops, the call can be resumed for 60 seconds, with notes, code and board intact. The clock pauses while disconnected, up to that limit.
+- **Time [Suggested]:** a quiet notice at 5 minutes and at 1 minute left. In the last minute the interviewer asks nothing new and wraps up.
+- **At the limit [Decided]**, whether the round's length or the free minutes, the interview closes and the report starts by itself. **[Suggested]** Nobody is cut off mid-sentence: the current sentence can finish and the interviewer says one closing line, within about 20 seconds that aren't counted. Save the latest code, notes and board first, then open the report page.
+- If the connection drops, the call can be resumed for 60 seconds, with notes, code and board intact. The clock pauses meanwhile, for at most 3 minutes in total per interview **[Suggested]**. After that the interview ends and the report is made from what was covered.
 
 ### 3.3 Camera **[Decided: optional]**
 
-- Shown as a switch in the panel and a button during the interview, off by default, with this text: **"Optional. Your camera only shows you to yourself, to make this feel like a real interview. Video stays in your browser. It's never sent or recorded."**
+- Shown as a switch while getting ready and a button during the interview, off by default, with this text: **"Optional. Your camera only shows you to yourself, to make this feel like a real interview. Video stays in your browser. It's never sent or recorded."**
 - Ask for camera permission only after the user switches it on, separately from the microphone. Refusing changes nothing else, and is never asked about again in that interview.
 - The preview is a small mirrored tile that can be moved or hidden.
 - **[Suggested]** The video track is never attached to a socket, recorder, canvas export or model. Never use it for feedback on looks, expression or eye contact. Stop the track when the user switches it off, leaves the page or ends the call, so the camera light goes out. Add a test that no video leaves the page.
@@ -136,18 +154,23 @@ Captions are always available. Every control works from the keyboard, state chan
 
 ## 4. Rounds and the interviewer
 
-### 4.1 The six rounds
+### 4.1 The seven rounds
 
-The rounds are **[Decided]**. The details in this table are **[Suggested]**.
+The rounds and their length here are **[Decided]**. The other details in this table are **[Suggested]**.
 
-| Round | Interviewer | Opens with | What it tests | Usual length in the market |
-|---|---|---|---|---|
-| **Hiring manager** | An engineering manager for the role | Conversation | Real projects, ownership, conflict, incidents, motivation, fit with the job | 45 min |
-| **DSA** | A senior engineer | Code | Understanding the problem, approach before code, complexity, correct code, edge cases | 45 min |
-| **LLD** | A senior engineer | Whiteboard, then code | Classes and responsibilities, interfaces, patterns used for a reason, extensibility, concurrency | 60 min |
-| **HLD** | A staff engineer | Whiteboard | Requirements, estimates, architecture, data, scaling, failure, trade-offs | 60 min |
-| **AI engineer** | An applied AI engineer | Conversation | LLM applications, retrieval, evaluation, agents and tools, cost, latency, safety; one design problem on the whiteboard | 45 to 60 min |
-| **Machine coding** | A senior engineer | Code | Working, readable code in stages, tests, changing requirements | 60 to 90 min |
+| Round | Interviewer | Opens with | What it tests | Length here | Usual in the market |
+|---|---|---|---|---|---|
+| **HR** | A recruiter for the company | Conversation | Clear introduction, career story, reasons for moving, interest in the role, expectations, notice period, communication | 10 min | 15 to 30 min |
+| **Hiring manager** | An engineering manager for the role | Conversation | Real projects, ownership, conflict, incidents, motivation, fit with the job | 10 min | 45 min |
+| **DSA** | A senior engineer | Code | Understanding the problem, approach before code, complexity, correct code, edge cases | 30 min | 45 min |
+| **LLD** | A senior engineer | Whiteboard, then code | Classes and responsibilities, interfaces, patterns used for a reason, extensibility, concurrency | 30 min | 60 min |
+| **HLD** | A staff engineer | Whiteboard | Requirements, estimates, architecture, data, scaling, failure, trade-offs | 30 min | 60 min |
+| **AI engineer** | An applied AI engineer | Conversation | LLM applications, retrieval, evaluation, agents and tools, cost, latency, safety; one design problem on the whiteboard | 30 min | 45 to 60 min |
+| **Machine coding** | A senior engineer | Code | Working, readable code in stages, tests, changing requirements | 30 min | 60 to 90 min |
+
+**Fit the question to the time [Suggested].** 30 minutes is shorter than most real technical rounds, so choose a scope that can be finished: one DSA problem, one main part of a system for HLD, a small class model with one extension for LLD, and the first one or two stages for machine coding. Tell the user the scope at the start.
+
+**HR limits [Suggested]:** never ask about age, marriage, children, religion, caste, health or politics, even as practice. Salary expectations may come up, but the interviewer gives no salary figures.
 
 Every tool is available in every round. The round only decides which one opens first and which the interviewer expects.
 
@@ -155,7 +178,7 @@ Every tool is available in every round. The round only decides which one opens f
 
 | Round | Source |
 |---|---|
-| Hiring manager | Generated from the resume and job description |
+| HR, hiring manager | Generated from the resume and job description |
 | AI engineer | Generated from the resume and job description, guided by a topic list kept in code |
 | DSA | `code_problems` with `kind = 'dsa'`: checked stdin/stdout problems written by `cmd/codegen` |
 | Machine coding | The 30 staged problems in `internal/machine` (`mc_problems`), checked by `cmd/mcgen` |
@@ -179,6 +202,8 @@ Suggested market standard. Keep it in code as data, and review it with the owner
 | Mid | 2 to 5 | Medium | Clear model, one extension | One service, storage, caching | Ownership of features, disagreements |
 | Senior | 5 to 9 | Medium, with a harder follow-up | Extension and concurrency | Scale, failure, trade-offs with numbers | Leading projects, incidents, mentoring |
 | Staff and above | 9 or more | Medium, judged on clarity and trade-offs | Interfaces across teams, migration | Several systems, evolution, cost, reliability targets | Influence without authority, strategy, hard calls |
+
+HR questions change little with level: expect a clearer career story and more considered reasons from senior people.
 
 The level sets the starting point. The interviewer then adapts: two strong answers raise the bar, and a struggle earns a smaller question or a hint. Record hints, because the report counts them.
 
@@ -208,7 +233,16 @@ Before the call, one non-live LLM call turns the resume, job description, compan
 
 The server owns the clock and topic state. Each turn it tells the model the current part, the time left, and whether to go deeper or move on. The model never decides when the interview ends.
 
-Example, hiring manager, 15 minutes: introduction 1, one project in depth 5, a conflict or incident 4, leadership or ownership 4, close 1.
+Examples, in minutes:
+
+| Round | Parts |
+|---|---|
+| HR, 10 | Introduction 1, career story 3, interest in this role 3, expectations 2, close 1 |
+| Hiring manager, 10 | Introduction 1, one project in depth 4, a conflict or incident 3, ownership 1, close 1 |
+| DSA, 30 | Introduction 1, understanding 4, approach 6, code 13, testing and complexity 4, close 2 |
+| HLD, 30 | Introduction 1, requirements 5, main design 10, one part in depth 8, failure and trade-offs 4, close 2 |
+
+Plan for the time this interview really has. If only 12 free minutes are left, drop whole parts instead of rushing all of them. Check the time again at **Start**, because it may have changed since the plan was made.
 
 ### 4.7 Rounds as data **[Suggested]**
 
@@ -378,7 +412,7 @@ Start with `base.en` and `small.en` for Whisper, and compare full and int8 Kokor
 
 **Address:** the voice service needs a public route through the existing tunnel, either a new hostname or a path on the API host. Changing the tunnel is the owner's call: ask first.
 
-**Ticket:** `POST /api/interviews/{id}/ticket` (cookie session, `RequireVerified`, owner check) returns a random single-use ticket that lasts 60 seconds. Store only its hash, as `extension_codes` does. The browser sends it as the **first message**, not in the URL, so it stays out of logs. Until it is accepted, the server accepts nothing else and closes after 5 seconds. Check the `Origin` header against `APP_URL`. Reconnecting needs a new ticket.
+**Ticket:** `POST /api/interviews/{id}/ticket` (cookie session, `RequireVerified`, owner check) is called when the user clicks **Start**, and again to reconnect. It returns a random single-use ticket that lasts 60 seconds. Store only its hash, as `extension_codes` does. The browser sends it as the **first message**, not in the URL, so it stays out of logs. Until it is accepted, the server accepts nothing else and closes after 5 seconds. Check the `Origin` header against `APP_URL`. Reconnecting needs a new ticket.
 
 **Messages:** binary frames are audio, text frames are JSON with a `type`.
 
@@ -396,7 +430,7 @@ Start with `base.en` and `small.en` for Whisper, and compare full and int8 Kokor
 | | `artifact_saved {tool, version}` | The snapshot is stored |
 | | `suggest_tool {name}` | Highlight a rail icon |
 | | `stop_playback {turn}` | The user interrupted: drop queued audio now |
-| | `time {remainingMs}` | The server's clock is the truth |
+| | `time {remainingMs, running}` | The server's clock is the truth. It starts once per interview, so a refresh or a second tab can't reset or double it |
 | | `event {...}` | Engine room event (section 11) |
 | | `error {code, message, retryable}` | Codes in the style of `httpx.APIError` |
 
@@ -476,7 +510,7 @@ These prices come from OpenRouter's list as copied on 23 December 2026. **They m
 
 ### 7.3 Benchmark before fixing the order **[Decided: benchmark in English and Hinglish]**
 
-Write `backend/cmd/voicebench`. For each model, run 30 interview turns in English and 30 in Hinglish, spread over the six rounds and including turns with code and board text (Hindi and English mixed, in Latin script), and report:
+Write `backend/cmd/voicebench`. For each model, run 30 interview turns in English and 30 in Hinglish, spread over the seven rounds and including turns with code and board text (Hindi and English mixed, in Latin script), and report:
 
 - time to first token and to first full sentence, median and p95
 - failures, timeouts, and replies that broke the rules (too long, several questions, markdown)
@@ -496,6 +530,7 @@ Built after the call, in the background. Save `report_status` in Postgres and le
 
   | Round | Scored on |
   |---|---|
+  | HR | Clarity, career story, interest and fit, professionalism, questions asked |
   | Hiring manager | Impact and evidence, ownership, collaboration, judgement, fit with the job |
   | DSA | Problem understanding, approach, complexity, correctness, communication |
   | LLD | Model and responsibilities, interfaces, extensibility, edge cases and concurrency, communication |
@@ -515,6 +550,7 @@ Rules:
 - **Every quote must be real.** The server checks each quote against the transcript, ignoring case, spacing and punctuation. Drop any item whose quote doesn't match. Check code lines the same way, and board findings as in section 5.6.
 - Never invent experience or numbers for the user.
 - Label it as practice feedback, not a hiring prediction. No "you would be hired".
+- **An interview cut short** by the time limit, a lost connection or the user still gets a report **[Decided for the time limit]**. **[Suggested]** It says at the top how long the interview was and what wasn't reached. Those areas are marked "not reached" and never lower a score.
 - An interview with under 3 minutes of talking gets a short note instead of scores.
 
 **Free and own-key reports [Suggested]:** free users get the summary, scores and top three improvements. Users with their own key get everything. Say so plainly in the UI.
@@ -526,9 +562,9 @@ Rules:
 | | Free | Own OpenRouter account |
 |---|---|---|
 | Needs | Verified account | Verified account and a connected key |
-| Interviews | One a day | Several, within a fair daily limit |
-| Length | 15 minutes, see question 1 in section 20 | Up to 60 minutes, 90 for machine coding **[Suggested]** |
-| Voice limit | 15 minutes a day | 2 hours a day **[Suggested]**, because speech runs on our server |
+| Interviews | As many as fit in the minutes | Several, within a fair limit |
+| Length | 10 minutes for HR and hiring manager, 30 for the rest, or fewer if the free minutes run out | The same lengths, see question 1 in section 20 |
+| Total time | **35 minutes in any 24 hours** | 2 hours in any 24 hours **[Suggested]**, because speech runs on our server |
 | Model | Fixed | The user chooses |
 | LLM cost | Platform key | The user's account |
 
@@ -536,16 +572,20 @@ Rules:
 - Never paste keys in a chat, commit them or log them.
 - With neither key, development uses fakes, so the whole flow runs offline.
 
-### 9.2 Limits **[Suggested]**
+### 9.2 Limits
 
-- **Free day:** resets at midnight in a configured time zone (`INTERVIEW_DAY_TZ`), and the UI shows when. Don't trust the browser's time zone.
-- **When a free interview is used up:** after the user has spoken for 60 seconds in total. A failure on our side before 5 minutes gives it back, at most twice a day.
-- **Hidden token cap per free interview:** 400,000 input and 10,000 output tokens, plan and report included. For scale, 25 turns at about 6,000 input tokens is 150,000, and code or board text can add up to about 5,000 tokens a turn. Near the cap the interviewer wraps up; a call never stops mid-sentence.
-- **Global daily budget:** `INTERVIEW_DAILY_BUDGET_USD`. Reserve the worst-case cost when an interview starts and settle it at the end. When it can't be reserved, show "Free slots are full today", the reset time and the own-key option.
+The 35 minutes, the interview lengths and closing at the limit are **[Decided]**. The details below are **[Suggested]**.
+
+- **24 hours:** rolling, not reset at midnight. The minutes an interview used come back 24 hours after it ended. Show "10 minutes come back at 6:40 PM" in the user's local time, worked out from the server's clock.
+- **What counts:** time on the server's clock from **Start** to the end, whoever is speaking. Preparation, the tour, queueing, pauses for a lost connection and the closing line don't count. Ending early uses only the minutes spent.
+- **Limit for one interview:** the smaller of the round's length and the free minutes left, fixed at **Start**.
+- **Our failures:** if an interview ends because of a fault on our side, give its minutes back, at most twice in 24 hours. Still offer a report on what was covered.
+- **Hidden token cap per free interview:** 700,000 input and 20,000 output tokens for 30 minutes, 250,000 and 10,000 for 10 minutes, plan and report included. These are estimates to check in slice 1: about 50 turns in 30 minutes at 6,000 input tokens is 300,000, and code or board text can add up to about 5,000 a turn. Near the cap the interviewer wraps up; a call never stops mid-sentence.
+- **Global daily budget:** `INTERVIEW_DAILY_BUDGET_USD`. Reserve the worst-case cost when an interview starts and settle it at the end. When it can't be reserved, show "Free slots are full today", when they reopen (midnight UTC) and the own-key option.
 - **Calls at once:** `INTERVIEW_MAX_CALLS`, set from the load test. Extra users see "You're number 3 in line". Someone who leaves loses their place, and quota isn't used while waiting.
 - One live interview per user at a time.
 
-Enforce all of this on the server. Check and reserve quota in a single transaction, so two tabs can't start two free interviews.
+Enforce all of this on the server. At **Start**, check and reserve the minutes in a single transaction, so two tabs can't use the same minutes twice. Save the time used every 15 seconds in the background. After a crash, settle the reservation from the last saved value, so no one loses minutes that weren't used.
 
 ### 9.3 Connecting an OpenRouter account **[Suggested]**
 
@@ -578,13 +618,13 @@ Use the next free migration number (00015 is the latest today). Schema `app`, ro
 
 | Table | Holds |
 |---|---|
-| `interview_sessions` | `id`, `user_id`, `resume_id` (set null on delete), `round` (`hiring_manager`, `dsa`, `lld`, `hld`, `ai_engineer`, `machine_coding`), `level`, `level_source` (`detected`, `chosen`), `company`, `job_description`, `problem_ref`, `resume_context` (contact details removed), `plan jsonb`, `access` (`free`, `own_key`), `model`, `status` (`draft`, `ready`, `queued`, `live`, `ended`, `failed`), `end_reason`, `limit_seconds`, `spoken_seconds`, `started_at`, `ended_at`, `report_status`, `report jsonb` |
+| `interview_sessions` | `id`, `user_id`, `resume_id` (set null on delete), `round` (`hr`, `hiring_manager`, `dsa`, `lld`, `hld`, `ai_engineer`, `machine_coding`), `level`, `level_source` (`detected`, `chosen`), `company`, `job_description`, `problem_ref`, `resume_context` (contact details removed), `plan jsonb`, `access` (`free`, `own_key`), `model`, `status` (`draft`, `ready`, `queued`, `live`, `ended`, `failed`), `end_reason`, `limit_seconds`, `used_seconds`, `started_at`, `ended_at`, `report_status`, `report jsonb` |
 | `interview_turns` | `session_id`, `seq`, `role`, `text`, `started_ms`, `ended_ms`, `interrupted` |
 | `interview_artifacts` | `session_id`, `tool` (`notes`, `code`, `board`), `version`, `content jsonb`, `updated_at`; primary key (`session_id`, `tool`). Latest version only |
 | `interview_code_runs` | `session_id`, `at_ms`, `language`, `source`, `stage`, `passed`, `total`, `submitted` |
 | `interview_events` | `session_id`, `seq`, `at_ms`, `kind`, `data jsonb` |
 | `interview_tickets` | `ticket_hash`, `session_id`, `user_id`, `expires_at`, `used_at` |
-| `interview_free_days` | `user_id`, `day`, `session_id`; primary key (`user_id`, `day`) |
+| `interview_usage` | `session_id` (primary key), `user_id`, `access`, `reserved_seconds`, `used_seconds`, `started_at`, `ended_at`, `returned_at`. Kept without the session's content if the user deletes the interview, so deleting doesn't give minutes back |
 | `interview_budget_days` | `day`, `reserved_usd`, `spent_usd` |
 | `ai_usage` | One row per LLM call (section 9.4) |
 | `openrouter_connections` | `user_id` (primary key), `key_cipher`, `key_version`, `created_at` |
@@ -603,12 +643,12 @@ Handlers follow the existing pattern: `Register(mux, requireUser, requireVerifie
 | `POST /api/interviews` | Create from `{resumeId, round, level?, jobDescription?, company?, model?}` and start the plan |
 | `GET /api/interviews/{id}` | Session, plan status (not its content), transcript, saved work, report |
 | `DELETE /api/interviews/{id}` | Delete it with its transcript, work, events and report |
-| `POST /api/interviews/{id}/ticket` | Check quota and mint a ticket for the live call |
+| `POST /api/interviews/{id}/ticket` | Called by **Start**: reserve minutes and mint a ticket for the live call. Later calls only reconnect |
 | `POST /api/interviews/{id}/runs` | Run or submit code for the interview's problem |
 | `GET /api/interviews/{id}/events` | Engine room replay |
 | `POST /api/interviews/{id}/report` | Retry a failed report |
 | `GET /api/interviews/options` | Rounds, levels, companies, and the detected level for a resume |
-| `GET /api/interviews/access` | What the user can start now, and when it resets |
+| `GET /api/interviews/access` | Minutes left, when the next ones come back, and whether an own key is connected |
 | `GET /api/interviews/models` | Tested models, and the full list for own-key users |
 | `POST /api/openrouter/connect`, `POST /api/openrouter/callback`, `DELETE /api/openrouter/connection` | Section 9.3 |
 
@@ -674,6 +714,8 @@ Add motion tokens (easing curves and three durations) to `globals.css`, and docu
 | Moment | Idea |
 |---|---|
 | **Start panel** | Slides in as one piece. Picking a round moves a shared highlight between cards and updates the length and level in place. |
+| **Tour** | One highlight moves from part to part and the short text follows it. It never blocks Skip. |
+| **Pressing Start** | The preparation view clears, the timer appears and the interviewer comes alive. Under a second, because time is running. |
 | **Entering the interview** | The chosen round's icon carries over from the panel and becomes the interviewer's presence as the full-screen view opens. |
 | **The interviewer** | An abstract shape in the accent colour, not a face. It breathes while listening, gathers while thinking, and moves with the real loudness of the voice. The state is also written in text. |
 | **Switching tools** | The rail indicator slides to the new icon. The interviewer moves from centre stage to the side column as one object. The tool itself appears at once, because people switch often. |
@@ -765,8 +807,7 @@ Add to `backend/internal/config` and `.env.example`. Real values stay in the ser
 | `INTERVIEW_REPORT_MODELS` | same | Plan and report |
 | `INTERVIEW_MAX_PRICE_IN` / `_OUT` | `0.10` / `0.60` | USD per million tokens |
 | `INTERVIEW_DAILY_BUDGET_USD` | `0.50` | Total for free interviews |
-| `INTERVIEW_FREE_MINUTES` | `15` | Free length |
-| `INTERVIEW_DAY_TZ` | set by the owner | When the free day resets |
+| `INTERVIEW_FREE_MINUTES` | `35` | Free minutes in any 24 hours |
 | `INTERVIEW_MAX_CALLS` | `1` until load tested | Calls at once |
 | `INTERVIEW_KEY_SECRET` | empty | 32 random bytes, base64. Own-key access is off without it |
 | `VOICE_ADDR` | `127.0.0.1:8082` | Voice service address |
@@ -796,6 +837,7 @@ Add to `backend/internal/config` and `.env.example`. Real values stay in the ser
 - **Race detector** on the voice packages. A test that opens and drops many calls and proves no goroutine or ffmpeg process is left behind.
 - **End to end, offline:** recorded or generated speech through the real ffmpeg, VAD, Whisper and Kokoro with a fake LLM. Generated voices are easier to recognise than people, so also collect a small set of real recordings, with permission, and keep them out of the public repository.
 - **Rounds:** for each round and level, scripted candidates (strong, average, vague, silent) with a fake LLM for flow and a real one for quality.
+- **Time and minutes:** preparation uses nothing. Refreshing, a second tab, a lost connection, a server restart and deleting an interview can't reset, double or gain minutes. 10 + 10 + 30 minutes closes the third interview at 15 and makes a report. Minutes come back after 24 hours. Use a fake clock.
 - **Workbench:** switching tools quickly, refreshing and reconnecting never lose work. Board and code text match what is on screen.
 - **Diagrams:** each of the five Mermaid types becomes editable shapes, and any other type gives a clear message. Loose arrows, renamed shapes, deleted shapes and freehand strokes read correctly. Include boards drawn by people who were given no instructions.
 - **Nothing to learn:** the embedded board has the same toolbar and shortcuts as excalidraw.com, apart from images and AI tools. Someone who has used Excalidraw can draw a design with no help from us.
@@ -813,11 +855,11 @@ Stop after each slice, show it working with real measurements, and wait for the 
 | Slice | Scope | Done when |
 |---|---|---|
 | **0. Measure** | `voicebench`: speech engines on this server, then the two LLMs. Count the problems in each bank. No UI. | Speed and accuracy tables exist, the runtime is chosen, and the owner has seen whether the targets are realistic. |
-| **1. First spoken interview** | Start panel, schema, ticket, voice service, plan, levels, **hiring manager** round, captions, notes, timed events. Owner's account only. | A 15-minute interview runs from start to finish in Chrome, with median and p95 reply times recorded. |
-| **2. Natural conversation** | Interruptions, thinking pauses, reconnect, fallback model, basic live engine room, camera tile, phones. | Interrupting stops speech within 300 ms at the median, the interviewer doesn't interrupt itself on laptop speakers, and no camera video leaves the browser. |
+| **1. First spoken interview** | Start panel, preparation screen with a basic explanation and mic check, schema, ticket, server clock, voice service, plan, levels, **hiring manager** round, captions, notes, timed events. Owner's account only. | A 10-minute hiring manager interview and a 30-minute test call run from start to finish in Chrome, with median and p95 reply times recorded. |
+| **2. Natural conversation** | Interruptions, thinking pauses, reconnect, fallback model, basic live engine room, camera tile, the full tour, phones, **HR** round. | Interrupting stops speech within 300 ms at the median, the interviewer doesn't interrupt itself on laptop speakers, and no camera video leaves the browser. |
 | **3. Whiteboard rounds** | Icon rail, standard Excalidraw whiteboard, scratch code editor, design checks during the interview (section 5.6), silence rules, **HLD, AI engineer and LLD**. | Switching tools loses nothing, and in 10 test interviews the interviewer correctly refers to what is on the board. The design check tests in section 16 pass. |
 | **4. Feedback report** | Report for each round, marked-up board, quote checks, speaking habits, history, delete, replay. | Every quote in 20 sample reports is in the transcript, and the owner finds the advice useful. |
-| **5. Open to users** | Free day, budget, token cap, queue, OpenRouter connect, model picker, admin totals, privacy page, load test. Hide the old features (section 13.3, steps 1 and 2). | Two tabs can't get two free interviews, two-account tests pass, resumes work for everyone who had a workspace, and call limits come from the load test. |
+| **5. Open to users** | Free minutes, budget, token cap, queue, OpenRouter connect, model picker, admin totals, privacy page, load test. Hide the old features (section 13.3, steps 1 and 2). | The time and minutes tests in section 16 pass, two-account tests pass, resumes work for everyone who had a workspace, and call limits come from the load test. |
 | **6. Launch** | Design and motion pass on every screen (section 12), landing page, deploy, watch. | Owner approves. |
 | **7. Code rounds** | Separate runner service, hostile-program tests, more languages, **DSA and machine coding**. | The runner passes the tests in section 5.5, and code runs don't push reply times past the target. |
 | **8. Clean up** | Remove old code, then old data (section 13.3, steps 3 and 4). | Owner approves each step separately. |
@@ -854,7 +896,7 @@ Don't build these now. Avoid choices that block them.
 | Untrusted code escapes the sandbox | Separate service and user, no socket or secrets, hostile-program tests before launch. |
 | Rich animation makes the call stutter | Audio first, `transform` and `opacity` only, profile on a mid-range laptop and phone. |
 | Users lose data when old features go | Hide first, offer a download, delete only with approval and a tested backup. |
-| Six rounds stretch the work too thin | Ship them one group at a time; a good hiring manager round beats six average ones. |
+| Seven rounds stretch the work too thin | Ship them one group at a time; a good hiring manager round beats six average ones. |
 | Model prices or availability change | Live list, price ceiling, backup model, daily budget. |
 | A home server or its connection goes down | Clear "interviews are offline" state. The rest of the site must keep working. |
 
@@ -862,7 +904,7 @@ Don't build these now. Avoid choices that block them.
 
 | # | Question | Default until answered |
 |---|---|---|
-| 1 | Is 15 free minutes right for every round? DSA, LLD, HLD and machine coding normally take 45 to 90 minutes. | Keep 15 for all, labelled "short round": one DSA problem, one part of a design, or the first machine coding stage. Suggestion: raise rounds with a tool to 30 if the load test allows it. |
+| 1 | May people using their own OpenRouter account choose longer interviews than 10 and 30 minutes? | No, the same lengths |
 | 2 | Should the keyword match inside the resume builder go too? | Yes, as part of job matching |
 | 3 | Can the Chrome extension be retired? | Yes, hidden with the tracker; its code is removed in slice 8 |
 | 4 | When may old workspace and tracker data be deleted? | Not until the owner approves |
@@ -870,8 +912,8 @@ Don't build these now. Avoid choices that block them.
 | 6 | Which languages for DSA and machine coding? | JavaScript and TypeScript, then Python and Java for DSA. Machine coding problems are JavaScript only today |
 | 7 | Which companies go in the list? | The builder proposes about 30; the owner reviews them |
 | 8 | New hostname for voice, or a path on the API host? | Build with `VOICE_PUBLIC_URL`; ask before exposing it |
-| 9 | Which time zone resets the free day? | Ask in slice 5 |
-| 10 | What is the daily budget for free interviews? | $0.50 |
+| 9 | Do the 24 hours roll from when minutes were used, or reset at a fixed time? | They roll |
+| 10 | What is the daily budget for free interviews? | $0.50. At the prices in section 7.1 that is roughly 30 free 30-minute interviews at the full token cap |
 | 11 | Should events go through Kafka? | No, Postgres behind an interface |
 | 12 | Should there be a 2-minute sample without sign-in? | No; offer a recorded sample call instead |
 | 13 | Are the engine room contents in section 11 right? | Build them as listed, basic version first |
@@ -883,7 +925,7 @@ Don't build these now. Avoid choices that block them.
 
 Targets for the first month after launch **[Suggested]**. Take them from sessions and usage records; no new tracking tools.
 
-- At least 70% of started interviews reach 10 minutes or a normal end.
+- At least 70% of started interviews run to their time limit or a normal end.
 - Median reply time within the section 6.7 target, measured on real calls.
 - Under 3% of interviews fail because of our system.
 - At least 30% of users who finish one interview start another within 7 days.
