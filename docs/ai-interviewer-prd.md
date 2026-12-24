@@ -10,7 +10,7 @@ This is the full brief for the agent that builds the product. It assumes you can
 - There are six interview rounds instead of one Staff Backend interviewer. Level now comes from the user's experience.
 - Starting an interview opens a side panel (section 3.1).
 - The interview screen has a workbench: text editor, code editor and whiteboard, switched from a thin icon rail (section 5).
-- HLD and LLD get a free drawing board that also accepts Mermaid, and the design is checked (sections 5.1 and 5.6).
+- HLD and LLD use the standard Excalidraw board, unchanged, so there is no new tool to learn. The design is checked outside the canvas (sections 5.1 and 5.6).
 - The user's camera is optional.
 - There is a motion and design section with recommended agent skills (section 12).
 
@@ -62,7 +62,7 @@ A signed-in user clicks **Start interview**. A side panel asks for a resume, a j
 | Rounds | Hiring manager, DSA, LLD, HLD, AI engineer, machine coding | Decided |
 | Difficulty | From the user's experience and the market standard | Decided; the level table is Suggested |
 | Interview screen | Text editor, LeetCode-style code editor, whiteboard; switch at any time from a thin icon rail | Decided |
-| HLD and LLD drawing | A free drawing tool whose diagrams are checked | Decided; Excalidraw with a Mermaid tab, and the way of checking, are Suggested |
+| HLD and LLD drawing | A tool people already meet in real interviews, with nothing new to learn; diagrams are checked | Decided; standard Excalidraw, and the way of checking, are Suggested |
 | Camera | Optional, only to make it feel real, with a message saying so | Decided |
 | Look and feel | Excellent animation, in the existing design language | Decided |
 | Pipeline | Mic, ffmpeg, Whisper, LLM, Kokoro, speaker | Decided |
@@ -232,19 +232,21 @@ Three tools beside the conversation **[Decided]**. The details are **[Suggested]
 |---|---|---|
 | **Notes** (text editor) | `components/editor/rich-text-editor.tsx` (Tiptap) | Use as is. `design.md` already requires it for prose |
 | **Code** | `components/code/editor.tsx` (CodeMirror 6), plus the layout of `components/code/playground.tsx` and `components/machine/machine-playground.tsx` | Take the workspace ids and page chrome out, so the panes can be embedded |
-| **Whiteboard** | The system component catalog in `components/design/catalog.ts`, and `text()` in `internal/design/evaluate.go` | New canvas: Excalidraw, with a Mermaid tab. The current React Flow board can't draw freehand, so it isn't reused |
+| **Whiteboard** | `text()` in `internal/design/evaluate.go`, for its text format only | Standard Excalidraw, unchanged. The current React Flow board and its component palette aren't reused |
 
 These components take a `workspaceId`, and their API routes sit under `/api/workspaces/{id}`. Split presentation from data loading first, then give the interview its own hooks and routes. Load the code editor and whiteboard only when they are first opened.
 
-**The whiteboard [Suggested]:**
+**The whiteboard: nothing new to learn [Decided].** People practise here and are then interviewed on another platform, so the board must not slow them down or teach habits that don't carry over. Don't build a drawing tool.
 
-- **Canvas:** [`@excalidraw/excalidraw`](https://github.com/excalidraw/excalidraw) 0.18.1. MIT licence, supports React 19. Freehand, shapes, text, and arrows that attach to shapes. tldraw was considered, but its licence isn't MIT.
-- **Component library:** offer the existing catalog (load balancer, cache, queue, database and so on) as ready-made shapes, plus a class box with name, fields and methods for LLD. Store the catalog `kind` in each element's `customData`, so the server knows a cache is a cache whatever its label says.
-- **Mermaid tab:** type Mermaid, see a live preview, then **Add to board** as shapes that can be edited. Give a starter for each round: a flowchart for HLD, a class diagram for LLD.
-- **Which Mermaid types convert:** the converter bundled with that version (`@excalidraw/mermaid-to-excalidraw` 2.2.2) turns **flowchart, sequence, class, ER and state** diagrams into shapes. Any other type, or one of these it fails to read, silently becomes a **picture**, which can't be edited or checked. Detect that and say so instead of adding it.
+How to do that **[Suggested]**:
+
+- **Embed the standard Excalidraw** ([`@excalidraw/excalidraw`](https://github.com/excalidraw/excalidraw) 0.18.1, MIT licence, supports React 19). Real interviews use it: [CoderPad's drawing mode](https://coderpad.io/resources/docs/interview/drawing-mode) says it is powered by Excalidraw, and [Codility](https://support.codility.com/hc/en-us/articles/46747674124433-What-s-New-Excalidraw-Whiteboard-for-Interviews) is previewing it in its interviews.
+- **Keep its own toolbar, menus, shortcuts and behaviour.** Add no shapes, component palettes, class boxes, templates, gestures, or marks on the canvas. If one of our shortcuts clashes with Excalidraw's, ours changes. Two exceptions, both through its own settings: no image insertion (`UIOptions`), because pictures can't be checked and add size, and no AI tools (below).
+- **Our help stays outside the canvas:** the question, the interviewer and the report. Never require a drawing style. If something is unclear, the interviewer asks.
+- **Mermaid is optional**, for people who already use it. The embedded version already has Excalidraw's own Mermaid dialog in its tools menu, so use that and don't build a separate one. Set `aiEnabled={false}`, so the text-to-diagram AI can't draw the answer, and check that the Mermaid dialog still opens. Never suggest that Mermaid is expected.
+- **Which Mermaid types convert:** the bundled converter (`@excalidraw/mermaid-to-excalidraw` 2.2.2) turns **flowchart, sequence, class, ER and state** diagrams into shapes. Any other type, or one of these it fails to read, becomes a **picture**, which can't be checked. When that happens, say so in a message beside the board.
 - **How converted diagrams are built** (read in the 2.2.2 source, not run): a class name becomes the label of its box, but fields and methods are separate text elements in the same group, so read a class by its group. Sequence diagrams draw every participant twice, top and bottom, with messages attached to the top one. Don't report those copies as duplicates or unconnected.
 - **Next.js:** load it in the browser only, in a container with a real height. Its production files take about 18 MB on disk with fonts, so measure what the browser really downloads. Fonts come from a public CDN by default: copy them to `public/` and set `window.EXCALIDRAW_ASSET_PATH`.
-- Turn off image insertion, embeds and links. The board is for drawing, and they add size and risk.
 
 ### 5.2 Behaviour
 
@@ -259,12 +261,12 @@ These components take a `workspaceId`, and their API routes sit under `/api/work
 The interviewer can't discuss what it can't see, and the main model is priced and used here for text. So **send the work as text**:
 
 - **Code:** language, source with line numbers, and the last test results.
-- **Whiteboard:** a list of components, connections and notes, in the format `text()` in `internal/design/evaluate.go` already produces, plus classes with their fields, methods and relationships. The server builds it from the Excalidraw scene: labels come from text inside a shape or grouped with it, and connections from arrows attached at both ends (`startBinding` and `endBinding`). Arrowheads tell inheritance from composition.
+- **Whiteboard:** a list of components, connections and notes, in the format `text()` in `internal/design/evaluate.go` already produces, plus classes with their fields, methods and relationships. The server builds it from the Excalidraw scene: labels come from text inside a shape or grouped with it, and connections from arrows attached at both ends (`startBinding` and `endBinding`). Nobody has to draw in a special way, so read meaning from ordinary labels ("Redis" is a cache, "extends" is inheritance) and use arrowheads only as a hint.
 - **Notes:** plain text.
 
 The browser sends a snapshot over the live socket 1.5 seconds after the last change. The server keeps the latest version of each tool. Each turn includes the tool in use if it changed since the last turn, plus one line on what changed. **Only the latest version stays in the prompt**, so a long session doesn't fill it with old copies. Cap code at 12 KB and board text at 8 KB per turn.
 
-**Freehand strokes and loose arrows have no structure.** Report them as "unlabelled drawing" or "arrow not attached at one end", so the interviewer asks ("What does this arrow connect?") instead of guessing. While drawing, snap arrows to shapes and mark loose ends quietly. Sending an image of the board to a model that accepts images is a possible addition: OpenRouter's page says `qwen/qwen4-35b-a3b` does, but it hasn't been tested for this. Try it only if structured text proves too weak.
+**Freehand strokes and loose arrows have no structure.** Report them as "unlabelled drawing" or "arrow not attached at one end", so the interviewer asks ("What does this arrow connect?") instead of guessing. A loose arrow that clearly ends beside a shape may be read as connected, but marked as a guess. Never mark it on the canvas. Sending an image of the board to a model that accepts images is a possible addition: OpenRouter's page says `qwen/qwen4-35b-a3b` does, but it hasn't been tested for this. Try it only if structured text proves too weak.
 
 ### 5.4 Silence means something different while working
 
@@ -294,18 +296,18 @@ The owner wants drawings checked for correctness **[Decided]**. A design rarely 
 
 | Round | Checks |
 |---|---|
-| Both | Boxes with no label, boxes connected to nothing, arrows not attached at both ends, duplicate names |
+| Both | Boxes with no label, boxes connected to nothing, arrows that reach nothing at one end, duplicate names |
 | HLD | Parts this question needs but the board lacks; no path from the client to where data is stored; a component every request passes through that is drawn only once (a possible single point of failure) |
-| LLD | Main entities missing, classes with no relationship, inheritance cycles, a class with no fields or methods, relationships with no clear type |
+| LLD | Main entities missing, classes with no relationship, inheritance cycles, a class with no fields or methods, relationships whose meaning isn't drawn or said |
 
-Each question lists its needed parts or entities as data, with accepted alternatives ("Kafka, SQS or any queue"). The hidden `checklist` in the HLD prompts is the starting point. LLD questions need this written, and the owner reviews it.
+Each question lists its needed parts or entities as data, with accepted alternatives ("Kafka, SQS or any queue"). Match them against the user's own labels. When a label is unclear, let the model decide or the interviewer ask, never fail it. The hidden `checklist` in the HLD prompts is the starting point. LLD questions need this written, and the owner reviews it.
 
 **2. Judgement by the model.** It gets the board as text, the rule results, the transcript and the question's rubric. It decides whether the design meets the requirements the user stated, whether the choices are justified, and what breaks first. Something explained aloud but not drawn counts as covered.
 
 **What the user sees**
 
 - **During the interview**, no red marks and no score. The interviewer turns a finding into a question: "What happens if this cache goes down?"
-- **In the report**, the final board with numbered markers: what works, what is missing, what is risky, each with a reason. Every finding must name a component or class that is on the board, or say what is missing. The server drops findings that name anything else.
+- **In the report**, a read-only copy of the final board with numbered markers: what works, what is missing, what is risky, each with a reason. Every finding must name a component or class that is on the board, or say what is missing. The server drops findings that name anything else.
 - Say "missing", "risky" or "works for these requirements". Keep "wrong" for real errors, such as an inheritance cycle or a contradiction of the user's own requirement.
 - Rule findings are prompts too, not verdicts. One box may stand for a replicated service, so the interviewer asks first.
 
@@ -587,7 +589,7 @@ Use the next free migration number (00015 is the latest today). Schema `app`, ro
 | `ai_usage` | One row per LLM call (section 9.4) |
 | `openrouter_connections` | `user_id` (primary key), `key_cipher`, `key_version`, `created_at` |
 
-For `board`, `content` is the Excalidraw scene plus the last Mermaid source. Keep only elements that aren't deleted, reject embedded files, and cap it at 1 MB.
+For `board`, `content` is the Excalidraw scene. Keep only elements that aren't deleted, reject embedded files, and cap it at 1 MB.
 
 Copying `resume_context` keeps a report correct after the resume is edited. It is deleted with the session.
 
@@ -653,7 +655,7 @@ From `design.md`, `web/app/globals.css` and the components. `design.md` stays th
 - **Shape:** 8 px base radius, `rounded-xl` cards, one-pixel borders, `shadow-xs` and nothing heavier except dialogs.
 - **Surfaces:** plain cards in the app. The grid-and-grain "paper" background is for public pages only. The hard-shadow logo is unique and isn't a style to repeat.
 - **Code editor:** always dark, in both themes.
-- **Whiteboard:** follows the app's light or dark theme. Hide Excalidraw's own menus that the interview doesn't need, and use the app's accent and buttons around it. Its hand-drawn look is fine on the canvas only.
+- **Whiteboard:** passes the app's light or dark theme to Excalidraw and changes nothing else in it. Our design language applies around the canvas, not inside it.
 - **Motion today:** little. `tw-animate-css` fades and slides for Radix overlays (100 to 200 ms), hover transitions, and slow floating icons on public pages. There are no motion tokens and no motion library.
 
 ### 12.2 Motion principles
@@ -725,7 +727,7 @@ Install them for this project only. Read what was installed before using it, the
 |---|---|
 | **Resumes** | Stay complete: builder, upload, versions, sharing, PDF, checks. They live in their own `resumes` table. A workspace only links to them, so nobody loses a resume. |
 | **Workspaces** | Remove the pages, plan, knowledge and suggestions. |
-| **Practice tests, coding practice, machine coding and design boards** | These pages exist only inside workspaces, so they go too. Their problem banks, editor, runner and component catalog are reused by interviews (sections 4.2 and 5). The React Flow canvas goes with the old boards. |
+| **Practice tests, coding practice, machine coding and design boards** | These pages exist only inside workspaces, so they go too. Their problem banks, editor and runner are reused by interviews (sections 4.2 and 5). The React Flow canvas and its component palette go with the old boards. |
 | **Job tracker** | Remove the pages. |
 | **Job match** | Remove `/job-match`, and "Job keyword match" in the builder's Check panel along with its link. The other resume checks stay. |
 | **Chrome extension** | It only saves jobs to the tracker, so it has no purpose without it. Its documentation says it isn't published. Retire it with the tracker **[Open]**. |
@@ -783,7 +785,7 @@ Add to `backend/internal/config` and `.env.example`. Real values stay in the ser
 - The socket rejects unknown origins, oversized frames and audio before authentication.
 - User text never reaches a shell, ffmpeg arguments, a file path or a log line.
 - Model output is untrusted: render it as text, never HTML.
-- Mermaid source and saved boards are untrusted: use Mermaid's `strict` security level, limit length and edges, and validate the scene on the server.
+- Saved boards are untrusted, including shapes made from Mermaid: validate the scene on the server, and check that Mermaid runs with its `strict` security level.
 - The voice container runs as a non-root user, read-only, with no capabilities, no Docker socket, and CPU and memory limits.
 - Keys are encrypted at rest and never appear in errors, events or logs.
 - The connect flow rejects a state that is expired, reused or belongs to another user.
@@ -795,7 +797,8 @@ Add to `backend/internal/config` and `.env.example`. Real values stay in the ser
 - **End to end, offline:** recorded or generated speech through the real ffmpeg, VAD, Whisper and Kokoro with a fake LLM. Generated voices are easier to recognise than people, so also collect a small set of real recordings, with permission, and keep them out of the public repository.
 - **Rounds:** for each round and level, scripted candidates (strong, average, vague, silent) with a fake LLM for flow and a real one for quality.
 - **Workbench:** switching tools quickly, refreshing and reconnecting never lose work. Board and code text match what is on screen.
-- **Diagrams:** each of the five Mermaid types becomes editable shapes, and any other type gives a clear message. Loose arrows, renamed shapes, deleted shapes and freehand strokes read correctly.
+- **Diagrams:** each of the five Mermaid types becomes editable shapes, and any other type gives a clear message. Loose arrows, renamed shapes, deleted shapes and freehand strokes read correctly. Include boards drawn by people who were given no instructions.
+- **Nothing to learn:** the embedded board has the same toolbar and shortcuts as excalidraw.com, apart from images and AI tools. Someone who has used Excalidraw can draw a design with no help from us.
 - **Design checks:** for each question, at least two different good designs and three with a planted flaw. Rules must catch every flaw they cover, and the good designs must not be marked wrong. Include one good design that looks nothing like the expected one.
 - **Product reduction:** an account with workspaces, tracked jobs and linked resumes keeps every resume, sees the notice and downloads only its own data.
 - **Technical words:** at least 100 sentences with terms such as Kafka, Redis, idempotency, sharding, p99, Kubernetes and PostgreSQL. Report the error rate on those terms separately. Include Indian English accents.
@@ -812,7 +815,7 @@ Stop after each slice, show it working with real measurements, and wait for the 
 | **0. Measure** | `voicebench`: speech engines on this server, then the two LLMs. Count the problems in each bank. No UI. | Speed and accuracy tables exist, the runtime is chosen, and the owner has seen whether the targets are realistic. |
 | **1. First spoken interview** | Start panel, schema, ticket, voice service, plan, levels, **hiring manager** round, captions, notes, timed events. Owner's account only. | A 15-minute interview runs from start to finish in Chrome, with median and p95 reply times recorded. |
 | **2. Natural conversation** | Interruptions, thinking pauses, reconnect, fallback model, basic live engine room, camera tile, phones. | Interrupting stops speech within 300 ms at the median, the interviewer doesn't interrupt itself on laptop speakers, and no camera video leaves the browser. |
-| **3. Whiteboard rounds** | Icon rail, Excalidraw whiteboard with Mermaid tab, scratch code editor, design checks during the interview (section 5.6), silence rules, **HLD, AI engineer and LLD**. | Switching tools loses nothing, and in 10 test interviews the interviewer correctly refers to what is on the board. The design check tests in section 16 pass. |
+| **3. Whiteboard rounds** | Icon rail, standard Excalidraw whiteboard, scratch code editor, design checks during the interview (section 5.6), silence rules, **HLD, AI engineer and LLD**. | Switching tools loses nothing, and in 10 test interviews the interviewer correctly refers to what is on the board. The design check tests in section 16 pass. |
 | **4. Feedback report** | Report for each round, marked-up board, quote checks, speaking habits, history, delete, replay. | Every quote in 20 sample reports is in the transcript, and the owner finds the advice useful. |
 | **5. Open to users** | Free day, budget, token cap, queue, OpenRouter connect, model picker, admin totals, privacy page, load test. Hide the old features (section 13.3, steps 1 and 2). | Two tabs can't get two free interviews, two-account tests pass, resumes work for everyone who had a workspace, and call limits come from the load test. |
 | **6. Launch** | Design and motion pass on every screen (section 12), landing page, deploy, watch. | Owner approves. |
@@ -835,7 +838,7 @@ Don't build these now. Avoid choices that block them.
    - Check each agent's terms. [Anthropic's terms for Claude Code](https://code.claude.com/docs/en/legal-and-compliance) limit how other products may use a Claude subscription, so confirm what is allowed before supporting it.
    - Expect slower replies. Keep OpenRouter as the default.
 2. **More personas [Decided: later]:** other people to talk to, then custom ones. Custom persona text is untrusted input. No impersonating real people.
-3. **Other ideas, not decided:** Hindi and Hinglish speech, WebRTC, using past reports to choose the next questions.
+3. **Other ideas, not decided:** Hindi and Hinglish speech, WebRTC, using past reports to choose the next questions, and **bringing a diagram from another tool**, so people can practise in the one their target company uses. Start with formats that can be read as data: `.excalidraw` files, and draw.io files, whose [XML format](https://www.drawio.com/docs/reference/file-format/) stores labels and the shapes each connector joins. A picture can't be checked the same way.
 
 ## 19. Risks
 
@@ -874,7 +877,7 @@ Don't build these now. Avoid choices that block them.
 | 13 | Are the engine room contents in section 11 right? | Build them as listed, basic version first |
 | 14 | Do free users get a shorter report? | Yes, as in section 8 |
 | 15 | How should Hinglish speech be supported? | English only at launch; decide after slice 0 |
-| 16 | Is Excalidraw with a Mermaid tab the right drawing tool? | Yes |
+| 16 | Is standard Excalidraw the right drawing tool? | Yes |
 
 ## 21. How we'll know it works
 
