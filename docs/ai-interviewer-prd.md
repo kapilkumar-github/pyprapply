@@ -11,7 +11,8 @@ This is the full brief for the agent that builds the product. It assumes you can
 - Starting an interview opens a side panel (section 3.1).
 - The interview screen has a workbench: text editor, code editor and whiteboard, switched from a thin icon rail (section 5).
 - HLD and LLD use the standard Excalidraw board, unchanged, so there is no new tool to learn. The design is checked outside the canvas (sections 5.1 and 5.6).
-- HR and hiring manager interviews last 10 minutes, all others 30. Free users get 35 minutes in any 24 hours, across as many interviews as they like (section 9).
+- HR and hiring manager interviews last 10 minutes, all others 30.
+- Use is measured in monthly credits: 1 credit is 1 interview minute, and free users get 90 a month. Paid plans, including using your own OpenRouter key, come in a later phase (sections 9 and 18).
 - The interview screen opens with an explanation and a tour. The clock starts only when the user clicks **Start** (section 3.2).
 - The user's camera is optional.
 - There is a motion and design section with recommended agent skills (section 12).
@@ -47,7 +48,8 @@ A signed-in user clicks **Start interview**. A side panel asks for a resume, a j
 
 ### Not in this version
 
-- Subscriptions, payments or a paid plan **[Decided]**
+- Payments and paid plans. The credit balance is built now, and paying for more comes later **[Decided]**
+- Connecting your own OpenRouter account (later phase, question 17)
 - The local agent connector **[Decided: later phase, section 18]**
 - Uploading, recording or analysing the user's camera video
 - A video avatar for the interviewer
@@ -63,7 +65,7 @@ A signed-in user clicks **Start interview**. A side panel asks for a resume, a j
 | Start flow | Side panel: resume (choose or upload), job description, optional company, round | Decided |
 | Rounds | HR, hiring manager, DSA, LLD, HLD, AI engineer, machine coding | Decided |
 | Interview length | HR and hiring manager 10 minutes, every other round 30 | Decided |
-| Before the clock | Explanation and tour on the interview screen; the timer and the free minutes start at the Start click | Decided |
+| Before the clock | Explanation and tour on the interview screen; the timer and credits start at the Start click | Decided |
 | Difficulty | From the user's experience and the market standard | Decided; the level table is Suggested |
 | Interview screen | Text editor, LeetCode-style code editor, whiteboard; switch at any time from a thin icon rail | Decided |
 | HLD and LLD drawing | A tool people already meet in real interviews, with nothing new to learn; diagrams are checked | Decided; standard Excalidraw, and the way of checking, are Suggested |
@@ -77,8 +79,9 @@ A signed-in user clicks **Start interview**. A side panel asks for a resume, a j
 | Main model | `deepseek/deepseek-v4.1-flash-1214` | Decided, pending the benchmark |
 | Backup model | `qwen/qwen4-35b-a3b` | Decided, pending the benchmark |
 | Model reasoning | Off for live replies | Suggested |
-| Free access | 35 minutes in any 24 hours, shared across interviews, sign-in required. At the limit, the interview closes and the report is made | Decided; how the 24 hours are counted is Suggested |
-| More access | The user connects their own OpenRouter account and can choose a model | Decided |
+| Credits | 1 credit is 1 interview minute. Later AI features get their own price in credits | Decided |
+| Free plan | 90 credits a month, sign-in required. When they run out, the interview closes and the report is made | Decided; the amount is a starting guess, kept in config |
+| Paid plans, later | Pro ₹300 a month with 600 credits; own OpenRouter key ₹200 a month with up to 600 voice minutes | Decided; the amounts are starting guesses |
 | Engine room | Users can see what is happening behind the scenes | Decided; its contents are Suggested |
 
 ## 3. User experience
@@ -94,17 +97,17 @@ A signed-in user clicks **Start interview**. A side panel asks for a resume, a j
 | **Company** | Optional: "Preparing for a specific company?" Search a short list or type any name (section 4.4). |
 | **Round** | Seven cards with an icon, one line on what to expect, and the length (10 or 30 minutes). |
 | **Level** | "Set to Senior, from about 7 years of experience". The user can change it. **[Suggested]** |
-| **Access** | "35 free minutes left" or "Using your OpenRouter account". When some are used, also when the next minutes come back. |
+| **Credits** | "90 credits left this month", what this round costs (10 or 30), and when credits renew. |
 
 - The primary button is **Start interview**. It works once the required fields are filled, creates the interview, starts preparing the questions and opens the interview screen. **It doesn't start the clock.**
-- **[Suggested]** If fewer free minutes are left than the round needs, say so before the user goes on: "You have 12 free minutes left and this round is 30. It will stop at 12 minutes, and you'll still get feedback." Offer to go on, pick a 10-minute round, wait until a shown time, or connect an OpenRouter account. Under 3 minutes left, an interview can't start.
+- **[Suggested]** If fewer credits are left than the round needs, say so before the user goes on: "You have 12 credits left and this round uses 30. It will stop at 12 minutes, and you'll still get feedback." Offer to go on, pick a 10-minute round, or wait until a shown date. Do the same for the daily maximum (section 9.2). With under 3 credits left, an interview can't start.
 - Closing the panel keeps what was entered until the page is reloaded.
 
 ### 3.2 Interview: `/interview/[id]`, full screen, outside the `(shell)` group
 
 #### Before the clock starts **[Decided]**
 
-The screen opens in a preparation state. Nothing here uses interview time or free minutes.
+The screen opens in a preparation state. Nothing here uses interview time or credits.
 
 1. **What is going to happen:** the round, the interviewer, the length, the parts of the interview, how to answer, and that a report follows.
 2. **Tour:** a short walk over the real screen, pointing at the interviewer, the captions, the rail and each tool, the timer, and the mute, "I'm done" and end buttons. **[Suggested]** About five stops, each one sentence, with Next, Back and Skip. Users who have finished an interview go straight to step 3 and can replay the tour. Point at Excalidraw's toolbar, but don't teach it.
@@ -130,7 +133,7 @@ On phones the rail becomes a bottom bar, and the interviewer shrinks to a strip 
 - **"I'm done"** ends the answer at once. **"Give me a moment"** stops the interviewer from cutting in for up to 60 seconds. **[Suggested]** These are the safety valve for imperfect turn detection.
 - **Typed answers** as a fallback when the mic fails or the user can't speak. **[Suggested]**
 - **Time [Suggested]:** a quiet notice at 5 minutes and at 1 minute left. In the last minute the interviewer asks nothing new and wraps up.
-- **At the limit [Decided]**, whether the round's length or the free minutes, the interview closes and the report starts by itself. **[Suggested]** Nobody is cut off mid-sentence: the current sentence can finish and the interviewer says one closing line, within about 20 seconds that aren't counted. Save the latest code, notes and board first, then open the report page.
+- **At the limit [Decided]**, whether the round's length or the credits, the interview closes and the report starts by itself. **[Suggested]** Nobody is cut off mid-sentence: the current sentence can finish and the interviewer says one closing line, within about 20 seconds that aren't counted. Save the latest code, notes and board first, then open the report page.
 - If the connection drops, the call can be resumed for 60 seconds, with notes, code and board intact. The clock pauses meanwhile, for at most 3 minutes in total per interview **[Suggested]**. After that the interview ends and the report is made from what was covered.
 
 ### 3.3 Camera **[Decided: optional]**
@@ -242,7 +245,7 @@ Examples, in minutes:
 | DSA, 30 | Introduction 1, understanding 4, approach 6, code 13, testing and complexity 4, close 2 |
 | HLD, 30 | Introduction 1, requirements 5, main design 10, one part in depth 8, failure and trade-offs 4, close 2 |
 
-Plan for the time this interview really has. If only 12 free minutes are left, drop whole parts instead of rushing all of them. Check the time again at **Start**, because it may have changed since the plan was made.
+Plan for the time this interview really has. If only 12 credits are left, drop whole parts instead of rushing all of them. Check the time again at **Start**, because it may have changed since the plan was made.
 
 ### 4.7 Rounds as data **[Suggested]**
 
@@ -368,7 +371,7 @@ Each question lists its needed parts or entities as data, with accepted alternat
 
 ```
 Browser (web)
-  |-- /api/* (existing rewrite) --> api   setup, plan, tickets, code runs, history, report, OpenRouter connect
+  |-- /api/* (existing rewrite) --> api   setup, plan, tickets, code runs, history, report, credits
   `-- wss:// (direct, ticket)  --> voice  live call
                                     |-- ffmpeg          clean and resample, one process per call
                                     |-- Silero VAD      speech start and end
@@ -553,60 +556,53 @@ Rules:
 - **An interview cut short** by the time limit, a lost connection or the user still gets a report **[Decided for the time limit]**. **[Suggested]** It says at the top how long the interview was and what wasn't reached. Those areas are marked "not reached" and never lower a score.
 - An interview with under 3 minutes of talking gets a short note instead of scores.
 
-**Free and own-key reports [Suggested]:** free users get the summary, scores and top three improvements. Users with their own key get everything. Say so plainly in the UI.
+**One report for everyone [Suggested]:** all users get the full report at launch. A shorter one for free users can be decided with payments.
 
 ## 9. Access, limits and cost
 
-### 9.1 Two ways to use it **[Decided]**
+### 9.1 Credits and plans **[Decided]**
 
-| | Free | Own OpenRouter account |
-|---|---|---|
-| Needs | Verified account | Verified account and a connected key |
-| Interviews | As many as fit in the minutes | Several, within a fair limit |
-| Length | 10 minutes for HR and hiring manager, 30 for the rest, or fewer if the free minutes run out | The same lengths, see question 1 in section 20 |
-| Total time | **35 minutes in any 24 hours** | 2 hours in any 24 hours **[Suggested]**, because speech runs on our server |
-| Model | Fixed | The user chooses |
-| LLM cost | Platform key | The user's account |
+**1 credit is 1 interview minute.** An HR or hiring manager interview costs up to 10, any other round up to 30. AI features added later draw on the same balance at their own price, for example 5 credits to tailor a resume.
 
-- The platform key comes from `INTERVIEW_OPENROUTER_API_KEY`. The owner creates it with a daily cap in OpenRouter. If it isn't set, free interviews are off and own-key interviews still work.
+| | Free | Pro | Own OpenRouter key |
+|---|---|---|---|
+| Price a month | ₹0 | ₹300 | ₹200 |
+| Included | 90 credits | 600 credits | Up to 600 voice minutes |
+| Model | Fixed | Fixed | Any OpenRouter model |
+| LLM cost | Platform key | Platform key | The user's account |
+| When | **This version** | Later phase, first | Later phase, after Pro, if people ask |
+
+- **Build now:** the balance, the Free plan and the limits. No checkout, prices or upgrade buttons yet. When credits run out, show when they renew.
+- **Every amount is a starting guess.** Keep plans, credits and feature prices in config, never in the code that uses them.
+- **Does ₹300 cover it?** The LLM is the small part: at the prices in section 7.1, 600 credits cost roughly $0.32 at the full token cap. Speech on our CPU is the real limit, so slice 0's measure of calls at once decides. Give the owner that number before any price is published.
+- The resume features that already use AI, such as import, stay free **[Open]**.
+- The platform key comes from `INTERVIEW_OPENROUTER_API_KEY`. The owner creates it with a daily cap in OpenRouter. If it isn't set, interviews are off.
 - Never paste keys in a chat, commit them or log them.
-- With neither key, development uses fakes, so the whole flow runs offline.
+- Without a key, development uses fakes, so the whole flow runs offline.
 
 ### 9.2 Limits
 
-The 35 minutes, the interview lengths and closing at the limit are **[Decided]**. The details below are **[Suggested]**.
+Interview lengths, closing at the limit, no rollover, one call at a time per user, a daily maximum, a queue and giving credits back for our failures are **[Decided]**. The details are **[Suggested]**.
 
-- **24 hours:** rolling, not reset at midnight. The minutes an interview used come back 24 hours after it ended. Show "10 minutes come back at 6:40 PM" in the user's local time, worked out from the server's clock.
-- **What counts:** time on the server's clock from **Start** to the end, whoever is speaking. Preparation, the tour, queueing, pauses for a lost connection and the closing line don't count. Ending early uses only the minutes spent.
-- **Limit for one interview:** the smaller of the round's length and the free minutes left, fixed at **Start**.
-- **Our failures:** if an interview ends because of a fault on our side, give its minutes back, at most twice in 24 hours. Still offer a report on what was covered.
-- **Hidden token cap per free interview:** 700,000 input and 20,000 output tokens for 30 minutes, 250,000 and 10,000 for 10 minutes, plan and report included. These are estimates to check in slice 1: about 50 turns in 30 minutes at 6,000 input tokens is 300,000, and code or board text can add up to about 5,000 a turn. Near the cap the interviewer wraps up; a call never stops mid-sentence.
-- **Global daily budget:** `INTERVIEW_DAILY_BUDGET_USD`. Reserve the worst-case cost when an interview starts and settle it at the end. When it can't be reserved, show "Free slots are full today", when they reopen (midnight UTC) and the own-key option.
-- **Calls at once:** `INTERVIEW_MAX_CALLS`, set from the load test. Extra users see "You're number 3 in line". Someone who leaves loses their place, and quota isn't used while waiting.
+- **Month:** starts on the day the user joined and renews on that day each month, or on the last day of a shorter month. This avoids everyone renewing at once. Existing users start when the feature opens. Unused credits don't roll over.
+- **What counts:** time on the server's clock from **Start** to the end, whoever is speaking, rounded up to a full minute. Preparation, the tour, queueing, pauses for a lost connection and the closing line don't count. Ending early uses only the minutes spent.
+- **Daily maximum [Open: no number yet]:** 60 credits in any 24 hours, for every plan, until the owner decides. That is two 30-minute interviews.
+- **Limit for one interview:** the smallest of the round's length, the credits left and what is left of the daily maximum, fixed at **Start**. It is charged to the month in which it started.
+- **Our failures:** if an interview ends because of a fault on our side, give its credits back, and don't count them toward the daily maximum. Still offer a report on what was covered. Flag an account with more than two returns in 24 hours for a look, in case someone is forcing failures.
+- **Hidden token cap per interview:** 700,000 input and 20,000 output tokens for 30 minutes, 250,000 and 10,000 for 10 minutes, plan and report included. These are estimates to check in slice 1: about 50 turns in 30 minutes at 6,000 input tokens is 300,000, and code or board text can add up to about 5,000 a turn. Near the cap the interviewer wraps up; a call never stops mid-sentence.
+- **Global daily budget for free interviews:** `INTERVIEW_DAILY_BUDGET_USD`. Reserve the worst-case cost when an interview starts and settle it at the end. When it can't be reserved, show "Interviews are full today" and when they reopen (midnight UTC). No credits are used.
+- **Calls at once:** `INTERVIEW_MAX_CALLS`, set from the load test. Extra users see "You're number 3 in line". Someone who leaves loses their place, and credits aren't used while waiting.
 - One live interview per user at a time.
 
-Enforce all of this on the server. At **Start**, check and reserve the minutes in a single transaction, so two tabs can't use the same minutes twice. Save the time used every 15 seconds in the background. After a crash, settle the reservation from the last saved value, so no one loses minutes that weren't used.
+**The balance is a ledger.** Never store it as one editable number. Each grant, reservation, charge and return is a row that is only ever added, and the balance is their sum for the current month. Every row has a unique reference, so a retry can't charge twice. A reservation takes the most the interview could cost, and settling gives back what wasn't used. Later features and payments use the same functions: `Reserve`, `Settle`, `Return`, `Grant`.
 
-### 9.3 Connecting an OpenRouter account **[Suggested]**
+Enforce all of this on the server. At **Start**, check and reserve the credits in a single transaction, so two tabs can't spend the same credits twice. Save the time used every 15 seconds in the background. After a crash, settle the reservation from the last saved value, so no one loses credits they didn't use.
 
-Use [OpenRouter's OAuth PKCE flow](https://openrouter.ai/docs/guides/overview/auth/oauth), so users never paste a key.
+### 9.3 Usage records from day one **[Suggested]**
 
-1. The API creates a `state` and PKCE verifier, stores them against the user for 10 minutes, and returns the `https://openrouter.ai/auth` address with an `S256` challenge.
-2. OpenRouter returns to a web page, which posts the code and state to the API.
-3. The API checks that the state belongs to the signed-in user, then exchanges the code at `https://openrouter.ai/api/v1/auth/keys`.
-4. Encrypt the key with AES-256-GCM, using `INTERVIEW_KEY_SECRET` and the user id as additional data. Store a key version so the secret can be rotated.
+Record every LLM call, including cancelled and failed ones: user, session, purpose (plan, reply, report), model, provider, tokens, reported cost and time. Also record speech seconds processed. Add platform totals, never individual users, to `/api/admin/stats`.
 
-Only show that an account is connected and since when. Never return the key or part of it. Disconnecting deletes it and tells the user how to revoke it on OpenRouter too.
-
-If their key fails during a call, say why (no credit, revoked, rate limited) and end politely. **Never fall back to the platform key.**
-
-**Model picker [Decided]:** show 4 or 5 models that passed the benchmark, then "Show all" with prices from the live list. Leave out models that can't stream text, and warn about those that always reason.
-
-### 9.4 Usage records from day one **[Suggested]**
-
-Record every LLM call, including cancelled and failed ones: user, session, purpose (plan, reply, report), who paid (platform or user), model, provider, tokens, reported cost and time. Also record speech seconds processed. Add platform totals, never individual users, to `/api/admin/stats`.
-
-### 9.5 Visitor sample **[Open]**
+### 9.4 Visitor sample **[Open]**
 
 A 2-minute sample without sign-in was suggested and isn't part of any slice. `CLAUDE.md` allows public routes only for shared resumes, so it needs the owner's explicit approval, an updated rule, bot protection and a limit per address. A recorded sample call in the engine room shows the product without that risk, so offer it first.
 
@@ -618,16 +614,16 @@ Use the next free migration number (00015 is the latest today). Schema `app`, ro
 
 | Table | Holds |
 |---|---|
-| `interview_sessions` | `id`, `user_id`, `resume_id` (set null on delete), `round` (`hr`, `hiring_manager`, `dsa`, `lld`, `hld`, `ai_engineer`, `machine_coding`), `level`, `level_source` (`detected`, `chosen`), `company`, `job_description`, `problem_ref`, `resume_context` (contact details removed), `plan jsonb`, `access` (`free`, `own_key`), `model`, `status` (`draft`, `ready`, `queued`, `live`, `ended`, `failed`), `end_reason`, `limit_seconds`, `used_seconds`, `started_at`, `ended_at`, `report_status`, `report jsonb` |
+| `interview_sessions` | `id`, `user_id`, `resume_id` (set null on delete), `round` (`hr`, `hiring_manager`, `dsa`, `lld`, `hld`, `ai_engineer`, `machine_coding`), `level`, `level_source` (`detected`, `chosen`), `company`, `job_description`, `problem_ref`, `resume_context` (contact details removed), `plan jsonb`, `model`, `status` (`draft`, `ready`, `queued`, `live`, `ended`, `failed`), `end_reason`, `limit_seconds`, `used_seconds`, `started_at`, `ended_at`, `report_status`, `report jsonb` |
 | `interview_turns` | `session_id`, `seq`, `role`, `text`, `started_ms`, `ended_ms`, `interrupted` |
 | `interview_artifacts` | `session_id`, `tool` (`notes`, `code`, `board`), `version`, `content jsonb`, `updated_at`; primary key (`session_id`, `tool`). Latest version only |
 | `interview_code_runs` | `session_id`, `at_ms`, `language`, `source`, `stage`, `passed`, `total`, `submitted` |
 | `interview_events` | `session_id`, `seq`, `at_ms`, `kind`, `data jsonb` |
 | `interview_tickets` | `ticket_hash`, `session_id`, `user_id`, `expires_at`, `used_at` |
-| `interview_usage` | `session_id` (primary key), `user_id`, `access`, `reserved_seconds`, `used_seconds`, `started_at`, `ended_at`, `returned_at`. Kept without the session's content if the user deletes the interview, so deleting doesn't give minutes back |
+| `credit_accounts` | `user_id` (primary key), `plan` (`free` for now), `renews_day`, `created_at` |
+| `credit_entries` | `id`, `user_id`, `period_start`, `kind` (`grant`, `reserve`, `settle`, `return`), `credits` (positive or negative), `feature` (`interview`), `reference` (the session id), `created_at`; unique (`reference`, `kind`). Rows are never changed, and stay when the user deletes an interview, so deleting doesn't give credits back |
 | `interview_budget_days` | `day`, `reserved_usd`, `spent_usd` |
-| `ai_usage` | One row per LLM call (section 9.4) |
-| `openrouter_connections` | `user_id` (primary key), `key_cipher`, `key_version`, `created_at` |
+| `ai_usage` | One row per LLM call (section 9.3) |
 
 For `board`, `content` is the Excalidraw scene. Keep only elements that aren't deleted, reject embedded files, and cap it at 1 MB.
 
@@ -640,17 +636,15 @@ Handlers follow the existing pattern: `Register(mux, requireUser, requireVerifie
 | Method and path | Does |
 |---|---|
 | `GET /api/interviews` | List own interviews |
-| `POST /api/interviews` | Create from `{resumeId, round, level?, jobDescription?, company?, model?}` and start the plan |
+| `POST /api/interviews` | Create from `{resumeId, round, level?, jobDescription?, company?}` and start the plan |
 | `GET /api/interviews/{id}` | Session, plan status (not its content), transcript, saved work, report |
 | `DELETE /api/interviews/{id}` | Delete it with its transcript, work, events and report |
-| `POST /api/interviews/{id}/ticket` | Called by **Start**: reserve minutes and mint a ticket for the live call. Later calls only reconnect |
+| `POST /api/interviews/{id}/ticket` | Called by **Start**: reserve credits and mint a ticket for the live call. Later calls only reconnect |
 | `POST /api/interviews/{id}/runs` | Run or submit code for the interview's problem |
 | `GET /api/interviews/{id}/events` | Engine room replay |
 | `POST /api/interviews/{id}/report` | Retry a failed report |
 | `GET /api/interviews/options` | Rounds, levels, companies, and the detected level for a resume |
-| `GET /api/interviews/access` | Minutes left, when the next ones come back, and whether an own key is connected |
-| `GET /api/interviews/models` | Tested models, and the full list for own-key users |
-| `POST /api/openrouter/connect`, `POST /api/openrouter/callback`, `DELETE /api/openrouter/connection` | Section 9.3 |
+| `GET /api/credits` | Plan, balance, renewal date, what is left of the daily maximum, and feature prices |
 
 ### 10.3 Retention and privacy
 
@@ -802,14 +796,15 @@ Add to `backend/internal/config` and `.env.example`. Real values stay in the ser
 | `INTERVIEW_ROUNDS` | `hiring_manager` | Rounds users can start; the rest show as "Soon" |
 | `LEGACY_FEATURES` | `true` | Workspaces, job tracker and job match (section 13) |
 | `RUNNER_URL` | empty | Runner service. Code rounds are off without it |
-| `INTERVIEW_OPENROUTER_API_KEY` | empty | Platform key for free interviews |
+| `INTERVIEW_OPENROUTER_API_KEY` | empty | Platform key for interviews |
 | `INTERVIEW_MODELS` | the two in section 7.1 | Live models, in order |
 | `INTERVIEW_REPORT_MODELS` | same | Plan and report |
 | `INTERVIEW_MAX_PRICE_IN` / `_OUT` | `0.10` / `0.60` | USD per million tokens |
 | `INTERVIEW_DAILY_BUDGET_USD` | `0.50` | Total for free interviews |
-| `INTERVIEW_FREE_MINUTES` | `35` | Free minutes in any 24 hours |
+| `CREDITS_FREE_MONTHLY` | `90` | Credits on the Free plan |
+| `CREDITS_DAILY_MAX` | `60` | Most credits a user can spend in any 24 hours |
+| `CREDITS_PER_INTERVIEW_MINUTE` | `1` | Interview price |
 | `INTERVIEW_MAX_CALLS` | `1` until load tested | Calls at once |
-| `INTERVIEW_KEY_SECRET` | empty | 32 random bytes, base64. Own-key access is off without it |
 | `VOICE_ADDR` | `127.0.0.1:8082` | Voice service address |
 | `VOICE_PUBLIC_URL` | `ws://localhost:8082` | Given to the browser with the ticket |
 | `VOICE_MODELS_DIR` | none | Speech model files |
@@ -828,16 +823,16 @@ Add to `backend/internal/config` and `.env.example`. Real values stay in the ser
 - Model output is untrusted: render it as text, never HTML.
 - Saved boards are untrusted, including shapes made from Mermaid: validate the scene on the server, and check that Mermaid runs with its `strict` security level.
 - The voice container runs as a non-root user, read-only, with no capabilities, no Docker socket, and CPU and memory limits.
-- Keys are encrypted at rest and never appear in errors, events or logs.
-- The connect flow rejects a state that is expired, reused or belongs to another user.
+- Keys never appear in errors, events or logs.
+- Credits change only on the server, through the ledger. No route lets a user set a plan or add credits.
 
 ## 16. Testing
 
-- **Unit:** turn detection, sentence splitting, history trimming after an interruption, quota and budget races, quote checking, contact removal, key encryption, stream parsing including errors inside a 200.
+- **Unit:** turn detection, sentence splitting, history trimming after an interruption, credit and budget races, quote checking, contact removal, stream parsing including errors inside a 200.
 - **Race detector** on the voice packages. A test that opens and drops many calls and proves no goroutine or ffmpeg process is left behind.
 - **End to end, offline:** recorded or generated speech through the real ffmpeg, VAD, Whisper and Kokoro with a fake LLM. Generated voices are easier to recognise than people, so also collect a small set of real recordings, with permission, and keep them out of the public repository.
 - **Rounds:** for each round and level, scripted candidates (strong, average, vague, silent) with a fake LLM for flow and a real one for quality.
-- **Time and minutes:** preparation uses nothing. Refreshing, a second tab, a lost connection, a server restart and deleting an interview can't reset, double or gain minutes. 10 + 10 + 30 minutes closes the third interview at 15 and makes a report. Minutes come back after 24 hours. Use a fake clock.
+- **Time and credits:** preparation uses nothing. Refreshing, a second tab, a lost connection, a server restart, a retried request and deleting an interview can't reset, double or gain credits. With 12 credits left, a 30-minute round closes at 12 minutes and makes a report. The daily maximum closes one the same way. Credits renew on the right day, including for users who joined on the 31st, and don't roll over. An interview across the renewal is charged once. Use a fake clock.
 - **Workbench:** switching tools quickly, refreshing and reconnecting never lose work. Board and code text match what is on screen.
 - **Diagrams:** each of the five Mermaid types becomes editable shapes, and any other type gives a clear message. Loose arrows, renamed shapes, deleted shapes and freehand strokes read correctly. Include boards drawn by people who were given no instructions.
 - **Nothing to learn:** the embedded board has the same toolbar and shortcuts as excalidraw.com, apart from images and AI tools. Someone who has used Excalidraw can draw a design with no help from us.
@@ -859,7 +854,7 @@ Stop after each slice, show it working with real measurements, and wait for the 
 | **2. Natural conversation** | Interruptions, thinking pauses, reconnect, fallback model, basic live engine room, camera tile, the full tour, phones, **HR** round. | Interrupting stops speech within 300 ms at the median, the interviewer doesn't interrupt itself on laptop speakers, and no camera video leaves the browser. |
 | **3. Whiteboard rounds** | Icon rail, standard Excalidraw whiteboard, scratch code editor, design checks during the interview (section 5.6), silence rules, **HLD, AI engineer and LLD**. | Switching tools loses nothing, and in 10 test interviews the interviewer correctly refers to what is on the board. The design check tests in section 16 pass. |
 | **4. Feedback report** | Report for each round, marked-up board, quote checks, speaking habits, history, delete, replay. | Every quote in 20 sample reports is in the transcript, and the owner finds the advice useful. |
-| **5. Open to users** | Free minutes, budget, token cap, queue, OpenRouter connect, model picker, admin totals, privacy page, load test. Hide the old features (section 13.3, steps 1 and 2). | The time and minutes tests in section 16 pass, two-account tests pass, resumes work for everyone who had a workspace, and call limits come from the load test. |
+| **5. Open to users** | Credit balance and Free plan, daily maximum, budget, token cap, queue, admin totals, privacy page, load test. Hide the old features (section 13.3, steps 1 and 2). | The time and credits tests in section 16 pass, two-account tests pass, resumes work for everyone who had a workspace, and call limits come from the load test. |
 | **6. Launch** | Design and motion pass on every screen (section 12), landing page, deploy, watch. | Owner approves. |
 | **7. Code rounds** | Separate runner service, hostile-program tests, more languages, **DSA and machine coding**. | The runner passes the tests in section 5.5, and code runs don't push reply times past the target. |
 | **8. Clean up** | Remove old code, then old data (section 13.3, steps 3 and 4). | Owner approves each step separately. |
@@ -874,13 +869,30 @@ Update `docs/architecture.md`, `docs/decisions.md` and `docs/backlog.md` as you 
 
 Don't build these now. Avoid choices that block them.
 
-1. **Local agent connector [Decided, after the report].** The user runs a small helper on their computer (for example `npx pyprapply-connect CODE`) with a one-time code. It opens an outbound WebSocket to the server, so no ports are opened, and passes each interview turn to an agent on their machine as another `Conductor`.
+1. **Payments [Decided: Free and Pro first].** Pro is ₹300 a month for 600 credits. Before building, choose a provider that supports recurring payments in rupees, and check its fees, taxes and refund rules with the owner. Give credits only after the provider's signed webhook, once per payment, through the same ledger. A failed renewal moves the user to Free and never deletes their work. Paid interviews need their own budget, so a used-up free budget doesn't block people who paid.
+2. **Own OpenRouter key [Decided: after Pro, if people ask].** ₹200 a month, any OpenRouter model, up to 600 voice minutes, counted in the same ledger. It was first planned for launch (question 17).
+
+   Use [OpenRouter's OAuth PKCE flow](https://openrouter.ai/docs/guides/overview/auth/oauth), so users never paste a key.
+
+   1. The API creates a `state` and PKCE verifier, stores them against the user for 10 minutes, and returns the `https://openrouter.ai/auth` address with an `S256` challenge.
+   2. OpenRouter returns to a web page, which posts the code and state to the API.
+   3. The API checks that the state belongs to the signed-in user, then exchanges the code at `https://openrouter.ai/api/v1/auth/keys`.
+   4. Encrypt the key with AES-256-GCM, using a new `INTERVIEW_KEY_SECRET` and the user id as additional data. Store a key version so the secret can be rotated.
+
+   Only show that an account is connected and since when. Never return the key or part of it. Disconnecting deletes it and tells the user how to revoke it on OpenRouter too.
+
+   If their key fails during a call, say why (no credit, revoked, rate limited) and end politely. **Never fall back to the platform key.**
+
+   **Model picker:** show 4 or 5 models that passed the benchmark, then "Show all" with prices from the live list. Leave out models that can't stream text, and warn about those that always reason.
+
+   Security: the key is encrypted at rest and never appears in errors, events or logs, and the connect flow rejects a state that is expired, reused or belongs to another user.
+3. **Local agent connector [Decided, after the report].** The user runs a small helper on their computer (for example `npx pyprapply-connect CODE`) with a one-time code. It opens an outbound WebSocket to the server, so no ports are opened, and passes each interview turn to an agent on their machine as another `Conductor`.
    - Suggested protocol between helper and agent: the [Agent Client Protocol](https://agentclientprotocol.com/protocol/).
    - **Main risk:** a compromised server must not be able to control a user's computer. The helper offers no file or terminal access and refuses every permission request. That isn't enough on its own, because an agent may have built-in tools the protocol doesn't govern. So also run it with tools turned off, in an empty folder, and support only agents where a test proves a spoken "read my files" does nothing.
    - Check each agent's terms. [Anthropic's terms for Claude Code](https://code.claude.com/docs/en/legal-and-compliance) limit how other products may use a Claude subscription, so confirm what is allowed before supporting it.
    - Expect slower replies. Keep OpenRouter as the default.
-2. **More personas [Decided: later]:** other people to talk to, then custom ones. Custom persona text is untrusted input. No impersonating real people.
-3. **Other ideas, not decided:** Hindi and Hinglish speech, WebRTC, using past reports to choose the next questions, and **bringing a diagram from another tool**, so people can practise in the one their target company uses. Start with formats that can be read as data: `.excalidraw` files, and draw.io files, whose [XML format](https://www.drawio.com/docs/reference/file-format/) stores labels and the shapes each connector joins. A picture can't be checked the same way.
+4. **More personas [Decided: later]:** other people to talk to, then custom ones. Custom persona text is untrusted input. No impersonating real people.
+5. **Other ideas, not decided:** Hindi and Hinglish speech, WebRTC, using past reports to choose the next questions, and **bringing a diagram from another tool**, so people can practise in the one their target company uses. Start with formats that can be read as data: `.excalidraw` files, and draw.io files, whose [XML format](https://www.drawio.com/docs/reference/file-format/) stores labels and the shapes each connector joins. A picture can't be checked the same way.
 
 ## 19. Risks
 
@@ -897,6 +909,7 @@ Don't build these now. Avoid choices that block them.
 | Rich animation makes the call stutter | Audio first, `transform` and `opacity` only, profile on a mid-range laptop and phone. |
 | Users lose data when old features go | Hide first, offer a download, delete only with approval and a tested backup. |
 | Seven rounds stretch the work too thin | Ship them one group at a time; a good hiring manager round beats six average ones. |
+| Credits cost more to serve than the plan brings in | Amounts in config, slice 0 numbers before prices are published, daily maximum and queue. |
 | Model prices or availability change | Live list, price ceiling, backup model, daily budget. |
 | A home server or its connection goes down | Clear "interviews are offline" state. The rest of the site must keep working. |
 
@@ -904,7 +917,7 @@ Don't build these now. Avoid choices that block them.
 
 | # | Question | Default until answered |
 |---|---|---|
-| 1 | May people using their own OpenRouter account choose longer interviews than 10 and 30 minutes? | No, the same lengths |
+| 1 | What is the daily maximum? | 60 credits in any 24 hours, for every plan |
 | 2 | Should the keyword match inside the resume builder go too? | Yes, as part of job matching |
 | 3 | Can the Chrome extension be retired? | Yes, hidden with the tracker; its code is removed in slice 8 |
 | 4 | When may old workspace and tracker data be deleted? | Not until the owner approves |
@@ -912,14 +925,16 @@ Don't build these now. Avoid choices that block them.
 | 6 | Which languages for DSA and machine coding? | JavaScript and TypeScript, then Python and Java for DSA. Machine coding problems are JavaScript only today |
 | 7 | Which companies go in the list? | The builder proposes about 30; the owner reviews them |
 | 8 | New hostname for voice, or a path on the API host? | Build with `VOICE_PUBLIC_URL`; ask before exposing it |
-| 9 | Do the 24 hours roll from when minutes were used, or reset at a fixed time? | They roll |
+| 9 | Does the credit month start on the user's joining day, or on the 1st? | Joining day |
 | 10 | What is the daily budget for free interviews? | $0.50. At the prices in section 7.1 that is roughly 30 free 30-minute interviews at the full token cap |
 | 11 | Should events go through Kafka? | No, Postgres behind an interface |
 | 12 | Should there be a 2-minute sample without sign-in? | No; offer a recorded sample call instead |
 | 13 | Are the engine room contents in section 11 right? | Build them as listed, basic version first |
-| 14 | Do free users get a shorter report? | Yes, as in section 8 |
+| 14 | Do resume features that already use AI cost credits? | No, they stay free as today |
 | 15 | How should Hinglish speech be supported? | English only at launch; decide after slice 0 |
 | 16 | Is standard Excalidraw the right drawing tool? | Yes |
+| 17 | Should the own-key option still be in the first build? It was first planned for launch; the newer plan puts it after payments. | No, build it after Pro |
+| 18 | Are 90 free credits, 600 Pro credits and the two prices right? | Use them, and review after slice 0 |
 
 ## 21. How we'll know it works
 
