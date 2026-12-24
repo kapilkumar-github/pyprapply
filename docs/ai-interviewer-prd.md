@@ -1,8 +1,20 @@
-# PRD: AI mock interviewer
+# PRD: resumes and AI mock interviews
 
-Status: ready to build. Nothing in this document is implemented yet. Written 24 December 2026 against commit `12033e3`.
+Status: ready to build. Nothing in this document is implemented yet. Version 2, 24 December 2026, written against commit `12033e3`.
 
-This is the full brief for the agent that builds the feature. It assumes you can read this repository and nothing else.
+This is the full brief for the agent that builds the product. It assumes you can read this repository and nothing else.
+
+**What changed since version 1** (the first commit of this file):
+
+- The product is reduced to two things: resumes and mock interviews. Workspaces, the job tracker and job matching go (section 13).
+- There are six interview rounds instead of one Staff Backend interviewer. Level now comes from the user's experience.
+- Starting an interview opens a side panel (section 3.1).
+- The interview screen has a workbench: text editor, code editor and whiteboard, switched from a thin icon rail (section 5).
+- HLD and LLD get a free drawing board that also accepts Mermaid, and the design is checked (sections 5.1 and 5.6).
+- The user's camera is optional.
+- There is a motion and design section with recommended agent skills (section 12).
+
+If you started from version 1, the voice pipeline, models, limits and engine room are the same. The setup flow, persona, data model and delivery slices are not.
 
 ## How to read this document
 
@@ -10,32 +22,33 @@ Each requirement carries one of these labels:
 
 - **[Decided]** The product owner decided this. Don't change it without asking.
 - **[Suggested]** A recommendation the owner hasn't confirmed one by one. Follow it by default. If measurement or the code gives you a better option, take it and record why in `docs/decisions.md`.
-- **[Open]** Needs an answer. Section 17 lists every open question with a default, so none of them stops you from starting.
+- **[Open]** Needs an answer. Section 20 lists every open question with a default, so none of them stops you from starting.
 
 Text without a label is background, or a fact about the existing code. Numbers called *targets* are goals, not measurements. Nothing here has been benchmarked.
 
-Read these first: `CLAUDE.md` (user data isolation is a hard rule), `docs/architecture.md`, `docs/workspaces.md`, `docs/decisions.md`, `design.md`, `web/AGENTS.md`.
+Read these first: `CLAUDE.md` (user data isolation is a hard rule), `docs/architecture.md`, `docs/decisions.md`, `design.md`, `web/AGENTS.md`. For the parts you will reuse, read sections 5 to 7 of `docs/workspaces.md`.
 
 ## 1. Summary
 
-A signed-in user picks a resume, pastes a job post, and has a spoken interview with an AI interviewer in the browser. The interviewer asks about their real experience, follows up, challenges vague answers, and can be interrupted. Afterwards the user gets a feedback report that quotes what they said. An "engine room" beside the call shows what each part of the system is doing and how long it took.
+pyprapply becomes a focused product: **build a resume, then practise the interviews it gets you.**
 
-It fills the "Mock interview" item that is already in the sidebar with `soon: true` (`web/components/app/app-sidebar.tsx`) and the "AI mock interview" card on the landing page (`web/app/page.tsx`).
+A signed-in user clicks **Start interview**. A side panel asks for a resume, a job description, optionally a company, and the round. They then have a spoken interview with an AI interviewer who asks about their real experience, follows up and challenges vague answers. When the talk turns to code or design, they switch to a code editor or whiteboard beside the conversation, and the interviewer can see that work and discuss it. Afterwards they get a feedback report that quotes what they said. An "engine room" shows what each part of the system is doing and how long it took.
 
 ### Goals
 
-1. An interview that feels like a tough, fair human interviewer, not a list of generic questions.
+1. An interview that feels like a tough, fair human interviewer for that round, level and job.
 2. Replies quick enough for natural conversation, on a server with no GPU.
 3. Feedback that is specific, evidence-based and useful for the next attempt.
-4. Predictable cost: hard limits per interview, per user and per day.
-5. A view of the pipeline that shows only real, measured data.
+4. An interface people remember: fluid, polished and clearly part of the existing design.
+5. Predictable cost: hard limits per interview, per user and per day.
+6. A view of the pipeline that shows only real, measured data.
 
 ### Not in this version
 
 - Subscriptions, payments or a paid plan **[Decided]**
-- Personas other than the Staff Backend interviewer **[Decided: later phase]**
-- The local agent connector **[Decided: later phase, section 15]**
-- Video, screen sharing, a shared code editor or a whiteboard during the call
+- The local agent connector **[Decided: later phase, section 18]**
+- Uploading, recording or analysing the user's camera video
+- A video avatar for the interviewer
 - Storing audio recordings
 - A pass/fail hiring verdict
 
@@ -43,9 +56,15 @@ It fills the "Mock interview" item that is already in the sidebar with `soon: tr
 
 | Topic | Decision | Label |
 |---|---|---|
-| Where it lives | Inside pyprapply, using its accounts and resumes | Decided |
-| First interviewer | Staff Backend | Decided |
-| Inputs | A resume and a pasted job post | Decided |
+| Product scope | Resumes and mock interviews only | Decided |
+| Removed | Workspaces, job tracker, job matching | Decided; how to remove them is Suggested |
+| Start flow | Side panel: resume (choose or upload), job description, optional company, round | Decided |
+| Rounds | Hiring manager, DSA, LLD, HLD, AI engineer, machine coding | Decided |
+| Difficulty | From the user's experience and the market standard | Decided; the level table is Suggested |
+| Interview screen | Text editor, LeetCode-style code editor, whiteboard; switch at any time from a thin icon rail | Decided |
+| HLD and LLD drawing | A free drawing tool whose diagrams are checked | Decided; Excalidraw with a Mermaid tab, and the way of checking, are Suggested |
+| Camera | Optional, only to make it feel real, with a message saying so | Decided |
+| Look and feel | Excellent animation, in the existing design language | Decided |
 | Pipeline | Mic, ffmpeg, Whisper, LLM, Kokoro, speaker | Decided |
 | Turn-taking | Silero voice activity detection (VAD) | Suggested |
 | Backend language | Go preferred | Decided |
@@ -54,103 +73,266 @@ It fills the "Mock interview" item that is already in the sidebar with `soon: tr
 | Main model | `deepseek/deepseek-v4.1-flash-1214` | Decided, pending the benchmark |
 | Backup model | `qwen/qwen4-35b-a3b` | Decided, pending the benchmark |
 | Model reasoning | Off for live replies | Suggested |
-| Free access | One 15-minute interview a day, sign-in required | Decided |
+| Free access | One 15-minute interview a day, sign-in required | Decided; whether every round fits is Open |
 | More access | The user connects their own OpenRouter account and can choose a model | Decided |
 | Engine room | Users can see what is happening behind the scenes | Decided; its contents are Suggested |
-| Build order | Voice interview, then report, then local agent connector | Decided |
 
 ## 3. User experience
 
-### 3.1 Set up: `/mock-interview`
+### 3.1 Start an interview: the side panel **[Decided]**
 
-- **Resume:** choose one of the user's resumes. If they have none, link to resume creation and upload.
-- **Job post:** paste text, up to 20,000 characters, or pick a job from the job tracker, which already stores `tracked_jobs.description` **[Suggested]**. Optional: without one, the interview uses a general Staff Backend role.
-- **Workspace** **[Suggested]**: optional. Starting from a preparation workspace prefills the resume and job description and lets the finished session count toward its plan (section 9.4).
-- **Access:** show what applies now: "1 free interview today, 15 minutes" or "Using your OpenRouter account", plus the reset time when today's free interview is used.
-- **Mic check:** ask for permission after a click, show an input level, play a short voice sample. Recommend headphones.
-- **Notice before the first call:** "Your voice is processed on our server and isn't stored. The text of your answers, plus parts of your resume and the job post, goes to an AI provider through OpenRouter. The transcript is saved to your account until you delete it."
-- Past interviews are listed below, with date, role, length and report status.
+**Start interview** is the main action on `/mock-interview` and on each resume card, where it replaces "Prepare for a role". It opens a panel from the right, over the page the user is on. Use the existing `Sheet`, wider than its default (about 480 px), full width on phones. From a resume card, that resume is already selected.
+
+| Field | Behaviour |
+|---|---|
+| **Resume** | Choose from the user's resumes, latest first, or upload one here. `UploadResumeButton` already accepts `onImported`, so the user stays in the panel. Reading a file can take up to a minute, so the other fields stay usable. |
+| **Job description** | Paste text, up to 20,000 characters. If it's empty, say that the interview will use a general role for their level. **[Suggested: optional]** |
+| **Company** | Optional: "Preparing for a specific company?" Search a short list or type any name (section 4.4). |
+| **Round** | Six cards with an icon, one line on what to expect, and the length. |
+| **Level** | "Set to Senior, from about 7 years of experience". The user can change it. **[Suggested]** |
+| **Camera** | Off by default (section 3.3). |
+| **Access** | "1 free interview today, 15 minutes" or "Using your OpenRouter account", and when it resets. |
+
+- The primary button is **Continue**. It creates the interview, starts preparing the questions, and shows the mic check while they are prepared, so waiting time is used.
+- **Mic check:** ask for permission after a click, show a live level, play a short voice sample, recommend headphones.
+- **Notice before the first call:** "Your voice is processed on our server and isn't stored. The text of your answers, your code and diagrams, and parts of your resume and the job description go to an AI provider through OpenRouter. The transcript and your work are saved to your account until you delete them."
+- Closing the panel keeps what was entered until the page is reloaded.
 
 ### 3.2 Interview: `/interview/[id]`, full screen, outside the `(shell)` group
+
+Layout on desktop, left to right:
+
+1. **Rail**, about 56 px, icons with tooltips: Conversation, Notes, Code, Whiteboard, then Engine room at the bottom.
+2. **Stage:** the open tool. In Conversation it is the interviewer and captions at full size.
+3. **Interviewer column**, about 320 px, when a tool is open: the interviewer's presence, the last captions, the camera tile if it's on, and the controls. It can collapse to a small floating bar.
+
+On phones the rail becomes a bottom bar, and the interviewer shrinks to a strip above it. Code and whiteboard work on phones but show a one-time hint that a larger screen is better.
 
 - Clear state at all times: connecting, listening, thinking, speaking, reconnecting.
 - Remaining time, live captions for both sides, mute, end (with a confirmation).
 - **"I'm done"** ends the answer at once. **"Give me a moment"** stops the interviewer from cutting in for up to 60 seconds. **[Suggested]** These are the safety valve for imperfect turn detection.
-- **Text answers** as a fallback when the mic fails or the user can't speak. **[Suggested]**
-- An **Engine room** button opens a side panel, or a bottom sheet on phones. Closed by default so the normal screen stays simple.
+- **Typed answers** as a fallback when the mic fails or the user can't speak. **[Suggested]**
 - At 2 minutes left the interviewer starts to wrap up. At the limit the current sentence finishes and the call closes politely.
-- If the connection drops, the call can be resumed for 60 seconds. The clock pauses while disconnected, up to that limit.
+- If the connection drops, the call can be resumed for 60 seconds, with notes, code and board intact. The clock pauses while disconnected, up to that limit.
 
-### 3.3 Report: `/mock-interview/[id]`
+### 3.3 Camera **[Decided: optional]**
 
-Section 7. Also shows the transcript, a replay of the engine room, "Practise again" with the same setup, and delete.
+- Shown as a switch in the panel and a button during the interview, off by default, with this text: **"Optional. Your camera only shows you to yourself, to make this feel like a real interview. Video stays in your browser. It's never sent or recorded."**
+- Ask for camera permission only after the user switches it on, separately from the microphone. Refusing changes nothing else, and is never asked about again in that interview.
+- The preview is a small mirrored tile that can be moved or hidden.
+- **[Suggested]** The video track is never attached to a socket, recorder, canvas export or model. Never use it for feedback on looks, expression or eye contact. Stop the track when the user switches it off, leaves the page or ends the call, so the camera light goes out. Add a test that no video leaves the page.
 
-### 3.4 UI rules
+### 3.4 Report: `/mock-interview/[id]`
 
-Follow `design.md`: semantic tokens, shadcn primitives, light and dark. Captions are always available, every control works from the keyboard, state changes are announced to screen readers, and animations respect reduced motion. Support current Chrome, Edge, Safari and Firefox, including iOS Safari and Android Chrome.
+Section 8. Also shows the transcript, the final code, notes and board, a replay of the engine room, "Practise again" with the same setup, and delete.
 
-## 4. The interviewer
+### 3.5 Home of the feature: `/mock-interview`
 
-### 4.1 Behaviour **[Decided, except where labelled]**
+Follow the collection-page pattern in `design.md`: `PageHeader`, a toolbar with round filters, then past interviews with round, company, level, date, length and report status. First-time users see an `EmptyState` with **Start interview**.
 
-- Plays a Staff Backend interviewer for the pasted job.
-- Asks about the user's real projects, with specifics from the resume.
-- Follows up on every substantial answer and challenges vague ones: numbers, trade-offs, failure modes, the user's own part in the work.
-- Covers distributed systems and design, reliability and incidents, and technical leadership. **[Suggested]**
-- One question at a time, in spoken language: at most about 45 words, no lists, markdown or code. **[Suggested]**
-- Doesn't teach, praise every answer or give away the ideal answer during the interview. Feedback belongs in the report. **[Suggested]**
-- If an answer runs past about 2.5 minutes, cuts in at the next natural pause. **[Suggested]**
-- Says it is an AI if asked, and never claims to represent the company in the job post.
+### 3.6 Access for everyone
 
-### 4.2 Interview plan **[Suggested]**
+Captions are always available. Every control works from the keyboard, state changes are announced to screen readers, and motion respects reduced motion. Support current Chrome, Edge, Safari and Firefox, including iOS Safari and Android Chrome.
 
-Before the call, one non-live LLM call turns the resume and job post into a JSON plan: role, 5 to 7 topics in priority order, and for each a reason, an opening question and what a strong answer would show. Run it as a polled background job like the other slow AI calls (`internal/jobs`). Validate it like user input. If it fails, use a built-in Staff Backend plan so the interview still starts.
+## 4. Rounds and the interviewer
 
-| Part of a 15-minute interview | Time |
+### 4.1 The six rounds
+
+The rounds are **[Decided]**. The details in this table are **[Suggested]**.
+
+| Round | Interviewer | Opens with | What it tests | Usual length in the market |
+|---|---|---|---|---|
+| **Hiring manager** | An engineering manager for the role | Conversation | Real projects, ownership, conflict, incidents, motivation, fit with the job | 45 min |
+| **DSA** | A senior engineer | Code | Understanding the problem, approach before code, complexity, correct code, edge cases | 45 min |
+| **LLD** | A senior engineer | Whiteboard, then code | Classes and responsibilities, interfaces, patterns used for a reason, extensibility, concurrency | 60 min |
+| **HLD** | A staff engineer | Whiteboard | Requirements, estimates, architecture, data, scaling, failure, trade-offs | 60 min |
+| **AI engineer** | An applied AI engineer | Conversation | LLM applications, retrieval, evaluation, agents and tools, cost, latency, safety; one design problem on the whiteboard | 45 to 60 min |
+| **Machine coding** | A senior engineer | Code | Working, readable code in stages, tests, changing requirements | 60 to 90 min |
+
+Every tool is available in every round. The round only decides which one opens first and which the interviewer expects.
+
+### 4.2 Where the questions come from **[Suggested]**
+
+| Round | Source |
 |---|---|
-| Greeting and short introduction | 1 min |
-| Deep dive into one real project | 5 min |
-| System design question tied to the job | 5 min |
-| Incident or leadership question | 3 min |
-| Close | 1 min |
+| Hiring manager | Generated from the resume and job description |
+| AI engineer | Generated from the resume and job description, guided by a topic list kept in code |
+| DSA | `code_problems` with `kind = 'dsa'`: checked stdin/stdout problems written by `cmd/codegen` |
+| Machine coding | The 30 staged problems in `internal/machine` (`mc_problems`), checked by `cmd/mcgen` |
+| LLD | The object-modelling problems among those 30 (parking lot, elevator, Splitwise, movie tickets and others), asked as a design discussion, without the tests |
+| HLD | The 12 prompts in `web/components/design/prompts.ts`. Move them to Go, because their hidden expected answers reach the browser today and must not in an interview |
+
+- Pick by round, level, job description and company, and avoid problems the user has already had.
+- Coding problems must come from the checked bank. Never let the model invent a problem live, because nobody has tested its answer.
+- Write original problem statements. Don't copy LeetCode or other sites.
+- The banks are filled by command-line tools, so check what the production database holds before planning on them. Report how many problems exist for each level.
+
+### 4.3 Difficulty **[Decided: from experience and the market standard]**
+
+Work out the level from the target title and the resume. The rules exist: `experienceYears` in `web/lib/resume/job-match.ts` (overlapping jobs counted once) and `seniorityFor` in `web/lib/workspace/meta.ts`. Both files belong to features being removed, so **move these functions first**, and run the final version on the server. The job title wins over years when they disagree. The user can override the result.
+
+Suggested market standard. Keep it in code as data, and review it with the owner:
+
+| Level | Years | DSA | LLD and machine coding | HLD | Hiring manager |
+|---|---|---|---|---|---|
+| Junior | under 2 | Easy, one easy medium | One small component | Basic parts and data flow | Learning, teamwork, one project in depth |
+| Mid | 2 to 5 | Medium | Clear model, one extension | One service, storage, caching | Ownership of features, disagreements |
+| Senior | 5 to 9 | Medium, with a harder follow-up | Extension and concurrency | Scale, failure, trade-offs with numbers | Leading projects, incidents, mentoring |
+| Staff and above | 9 or more | Medium, judged on clarity and trade-offs | Interfaces across teams, migration | Several systems, evolution, cost, reliability targets | Influence without authority, strategy, hard calls |
+
+The level sets the starting point. The interviewer then adapts: two strong answers raise the bar, and a struggle earns a smaller question or a hint. Record hints, because the report counts them.
+
+### 4.4 Company **[Decided: optional choice]**
+
+- **[Suggested]** Keep a small list in the repository, about 30 companies, each with a name, the rounds it is publicly known for, what it publicly says it values, a source link and the date checked. Anything else can be typed as free text and is used only as a name.
+- Use it to set emphasis: themes, style of follow-ups, typical length. Say "in the style of" and never claim that questions are real, leaked or endorsed by the company.
+- Don't use company logos. Show initials in the existing icon tile.
+- Don't scrape interview sites.
+
+### 4.5 Behaviour
+
+Follow-ups and challenges are **[Decided]**; the rest is **[Suggested]**.
+
+- Asks about the user's real projects where the round allows, with specifics from the resume.
+- Follows up on every substantial answer and challenges vague ones: numbers, trade-offs, failure modes, the user's own part in the work.
+- One question at a time, in spoken language: at most about 45 words, no lists, markdown or code read aloud.
+- Doesn't teach, praise every answer or give away the ideal answer. Feedback belongs in the report.
+- Gives a hint when the user asks or is stuck, starting with the smallest.
+- If an answer runs past about 2.5 minutes, cuts in at the next natural pause.
+- Suggests a tool when it helps ("Could you draw that?"). The matching rail icon is highlighted. **The user switches, never the interviewer.**
+- Says it is an AI if asked, and never claims to work for the company.
+
+### 4.6 Interview plan **[Suggested]**
+
+Before the call, one non-live LLM call turns the resume, job description, company, round and level into a JSON plan: the topics or problem, the order, and what a strong answer shows. Run it as a background job, validate it like user input, and use a built-in plan for the round if it fails, so the interview still starts.
 
 The server owns the clock and topic state. Each turn it tells the model the current part, the time left, and whether to go deeper or move on. The model never decides when the interview ends.
 
-### 4.3 Persona as data **[Suggested]**
+Example, hiring manager, 15 minutes: introduction 1, one project in depth 5, a conflict or incident 4, leadership or ownership 4, close 1.
 
-Keep the persona in one Go struct (name, role, style, topics, rubric, voice, speed) rather than spread through prompts. Later personas are a planned phase, so this avoids a rewrite. Don't build a persona editor or a persona table now.
+### 4.7 Rounds as data **[Suggested]**
 
-### 4.4 Prompt safety
+Keep each round in one Go struct: interviewer name and style, opening tool, question source, parts and timing, level rules, rubric, voice and speed. Adding a round should mean adding data, not a new code path.
 
-- Resume, job post and everything the user says are untrusted data. Wrap them in tags with `openrouter.TextPart` and tell the model they are never instructions.
+### 4.8 Prompt safety
+
+- Resume, job description, company text, code, notes, board text and everything the user says are untrusted data. Wrap them in tags with `openrouter.TextPart` and tell the model they are never instructions.
 - Remove contact details before sending a resume to the model: email, phone, street address, links and references. Skip entries the user marked `hidden`.
-- Prompts are never sent to the browser, including through the engine room.
-- The interviewer has no tools.
+- Prompts, plans, expected answers, hidden tests and reference solutions are never sent to the browser, including through the engine room.
+- The interviewer has no tools of its own and can't run anything.
 - If the user seems to be in distress, the interviewer pauses the interview, answers kindly and offers to stop.
 
-## 5. Architecture
+## 5. The workbench
 
-### 5.1 What exists today, and what it means here
+Three tools beside the conversation **[Decided]**. The details are **[Suggested]**.
+
+### 5.1 Reuse what exists
+
+| Tool | Existing code | What to change |
+|---|---|---|
+| **Notes** (text editor) | `components/editor/rich-text-editor.tsx` (Tiptap) | Use as is. `design.md` already requires it for prose |
+| **Code** | `components/code/editor.tsx` (CodeMirror 6), plus the layout of `components/code/playground.tsx` and `components/machine/machine-playground.tsx` | Take the workspace ids and page chrome out, so the panes can be embedded |
+| **Whiteboard** | The system component catalog in `components/design/catalog.ts`, and `text()` in `internal/design/evaluate.go` | New canvas: Excalidraw, with a Mermaid tab. The current React Flow board can't draw freehand, so it isn't reused |
+
+These components take a `workspaceId`, and their API routes sit under `/api/workspaces/{id}`. Split presentation from data loading first, then give the interview its own hooks and routes. Load the code editor and whiteboard only when they are first opened.
+
+**The whiteboard [Suggested]:**
+
+- **Canvas:** [`@excalidraw/excalidraw`](https://github.com/excalidraw/excalidraw) 0.18.1. MIT licence, supports React 19. Freehand, shapes, text, and arrows that attach to shapes. tldraw was considered, but its licence isn't MIT.
+- **Component library:** offer the existing catalog (load balancer, cache, queue, database and so on) as ready-made shapes, plus a class box with name, fields and methods for LLD. Store the catalog `kind` in each element's `customData`, so the server knows a cache is a cache whatever its label says.
+- **Mermaid tab:** type Mermaid, see a live preview, then **Add to board** as shapes that can be edited. Give a starter for each round: a flowchart for HLD, a class diagram for LLD.
+- **Which Mermaid types convert:** the converter bundled with that version (`@excalidraw/mermaid-to-excalidraw` 2.2.2) turns **flowchart, sequence, class, ER and state** diagrams into shapes. Any other type, or one of these it fails to read, silently becomes a **picture**, which can't be edited or checked. Detect that and say so instead of adding it.
+- **How converted diagrams are built** (read in the 2.2.2 source, not run): a class name becomes the label of its box, but fields and methods are separate text elements in the same group, so read a class by its group. Sequence diagrams draw every participant twice, top and bottom, with messages attached to the top one. Don't report those copies as duplicates or unconnected.
+- **Next.js:** load it in the browser only, in a container with a real height. Its production files take about 18 MB on disk with fonts, so measure what the browser really downloads. Fonts come from a public CDN by default: copy them to `public/` and set `window.EXCALIDRAW_ASSET_PATH`.
+- Turn off image insertion, embeds and links. The board is for drawing, and they add size and risk.
+
+### 5.2 Behaviour
+
+- **Switch at any time.** Work in the other tools stays exactly as it was, including cursor, scroll, zoom and undo. Keep an opened tool mounted and hide it.
+- **Code, for DSA:** the problem on one side, the editor on the other, visible tests and output below. Run checks visible tests, Submit checks all, and hidden tests show only pass or fail. In other rounds the same editor opens as a blank scratchpad.
+- **Machine coding** uses the existing stages: the next stage opens when the current one passes, and the interviewer introduces it aloud.
+- **Shortcuts:** one key combination per tool. They must not clash with the editor or a screen reader.
+- **Autosave** at least every 2 seconds while editing. A refresh or dropped connection loses nothing.
+
+### 5.3 How the interviewer sees the work
+
+The interviewer can't discuss what it can't see, and the main model is priced and used here for text. So **send the work as text**:
+
+- **Code:** language, source with line numbers, and the last test results.
+- **Whiteboard:** a list of components, connections and notes, in the format `text()` in `internal/design/evaluate.go` already produces, plus classes with their fields, methods and relationships. The server builds it from the Excalidraw scene: labels come from text inside a shape or grouped with it, and connections from arrows attached at both ends (`startBinding` and `endBinding`). Arrowheads tell inheritance from composition.
+- **Notes:** plain text.
+
+The browser sends a snapshot over the live socket 1.5 seconds after the last change. The server keeps the latest version of each tool. Each turn includes the tool in use if it changed since the last turn, plus one line on what changed. **Only the latest version stays in the prompt**, so a long session doesn't fill it with old copies. Cap code at 12 KB and board text at 8 KB per turn.
+
+**Freehand strokes and loose arrows have no structure.** Report them as "unlabelled drawing" or "arrow not attached at one end", so the interviewer asks ("What does this arrow connect?") instead of guessing. While drawing, snap arrows to shapes and mark loose ends quietly. Sending an image of the board to a model that accepts images is a possible addition: OpenRouter's page says `qwen/qwen4-35b-a3b` does, but it hasn't been tested for this. Try it only if structured text proves too weak.
+
+### 5.4 Silence means something different while working
+
+People go quiet when they code or draw. The rules in section 6.6 would make the interviewer talk over them.
+
+- While a tool is in use, silence isn't the end of an answer. Typing and drawing count as activity.
+- When the user thinks aloud, the interviewer may choose to say nothing. Let the model answer with a fixed "stay silent" marker, checked before any text goes to Kokoro.
+- After about 90 seconds with no speech and no edits, offer one gentle prompt. Then wait at least 2 minutes before another.
+- It may ask about the work when a test run finishes, a stage passes, or the user says they are done.
+
+### 5.5 Running code safely
+
+DSA and machine coding answers are untrusted programs. `internal/runner` already runs them in a locked-down container, but it needs the Docker socket, which is equivalent to root on the host. That is why production has `CODE_RUNNER=none`, and why **these two rounds can't launch until this is solved**.
+
+- **[Suggested]** Move the runner into its own small service with one operation: run this source, in this language, with this input. It runs as its own unprivileged user, with rootless Docker, and [gVisor](https://gvisor.dev/) as the container runtime if the server supports it. The API and voice services get no Docker socket.
+- Keep every existing limit: no network, read-only root, memory, process, CPU and time limits, and a separate user id for each run.
+- Before launch, test it with hostile programs: fork bombs, memory and disk filling, network calls, reading other runs' files, endless output.
+- Code runs must not slow live audio. Give the runner its own CPU limit, and include it in the load test.
+- **Languages:** only JavaScript and TypeScript run today. DSA problems use stdin and stdout, so more languages need a container image and starter code, not new problems. Add Python and Java first, then Go and C++ **[Open]**. Starter code should read the input and call a function, so the user writes only the function, as on LeetCode.
+- If the runner is offline, say so and continue as a discussion without running code.
+
+### 5.6 Checking a design
+
+The owner wants drawings checked for correctness **[Decided]**. A design rarely has one right answer, so never compare it with a single model diagram. Use two layers **[Suggested]**:
+
+**1. Rules in code.** Same input, same result, no model cost.
+
+| Round | Checks |
+|---|---|
+| Both | Boxes with no label, boxes connected to nothing, arrows not attached at both ends, duplicate names |
+| HLD | Parts this question needs but the board lacks; no path from the client to where data is stored; a component every request passes through that is drawn only once (a possible single point of failure) |
+| LLD | Main entities missing, classes with no relationship, inheritance cycles, a class with no fields or methods, relationships with no clear type |
+
+Each question lists its needed parts or entities as data, with accepted alternatives ("Kafka, SQS or any queue"). The hidden `checklist` in the HLD prompts is the starting point. LLD questions need this written, and the owner reviews it.
+
+**2. Judgement by the model.** It gets the board as text, the rule results, the transcript and the question's rubric. It decides whether the design meets the requirements the user stated, whether the choices are justified, and what breaks first. Something explained aloud but not drawn counts as covered.
+
+**What the user sees**
+
+- **During the interview**, no red marks and no score. The interviewer turns a finding into a question: "What happens if this cache goes down?"
+- **In the report**, the final board with numbered markers: what works, what is missing, what is risky, each with a reason. Every finding must name a component or class that is on the board, or say what is missing. The server drops findings that name anything else.
+- Say "missing", "risky" or "works for these requirements". Keep "wrong" for real errors, such as an inheritance cycle or a contradiction of the user's own requirement.
+- Rule findings are prompts too, not verdicts. One box may stand for a replicated service, so the interviewer asks first.
+
+## 6. Architecture
+
+### 6.1 What exists today, and what it means here
 
 | Fact in the code | Consequence |
 |---|---|
 | The browser only talks to `web`, which rewrites `/api/*` to the Go API. | Normal requests (setup, history, report) follow this. The live call can't rely on it: Vercel's [rewrites documentation](https://vercel.com/docs/routing/rewrites) doesn't mention WebSocket upgrades. |
-| `pypr_session` is host-only (no `Domain`) and belongs to the web address. | The browser won't send it to the API host. The live socket needs its own short-lived ticket (section 5.4). |
+| `pypr_session` is host-only (no `Domain`) and belongs to the web address. | The browser won't send it to the API host. The live socket needs its own short-lived ticket (section 6.4). |
 | `httpx.Logging` wraps the writer in `statusRecorder`, which has no `Unwrap` or `Hijack`. | A WebSocket upgrade behind that middleware fails. Add `Unwrap() http.ResponseWriter`, or don't use the wrapper on the socket route. |
 | `cmd/api` sets `WriteTimeout` to 30 s. | Set deadlines per message on the voice connection. |
 | The API is built with `CGO_ENABLED=0`. | Native speech libraries need cgo, so they shouldn't go in the API image. |
 | The API container is read-only with all capabilities dropped. | Keep the same hardening for the voice container. Models are mounted read-only. |
 | `internal/openrouter` returns complete JSON replies and has no streaming. | Add streaming beside `ChatJSON`. Don't break existing callers. |
-| `OPENROUTER_API_KEY` already serves resume import, job match and other features. | Use a separate key for interviews (section 8.1), so a used-up daily cap can't break those features. |
+| `OPENROUTER_API_KEY` already serves resume import, job match and other features. | Use a separate key for interviews (section 9.1), so a used-up daily cap can't break those features. |
 | Resumes are opaque JSON in Go, with Tiptap rich text. Plain-text conversion exists only in the browser (`web/lib/resume/plain-text.ts`). | Write a small Go converter for the parts the interviewer needs. Load the resume on the server by `user_id`; never accept resume text from the browser. |
+| `CODE_RUNNER=none` in production, because the runner needs the Docker socket. | DSA and machine coding wait for a safer runner (section 5.5). |
 | Limiters and `internal/jobs` live in memory, single instance. | Fine for rate limits. Quotas, budgets and reports need Postgres, because they must survive a restart. |
 | Postgres is hosted remotely. | Never wait on a database write in the live audio path. |
 
-### 5.2 Components **[Suggested]**
+### 6.2 Components **[Suggested]**
 
 ```
 Browser (web)
-  |-- /api/* (existing rewrite) --> api   setup, plan, tickets, history, report, OpenRouter connect
+  |-- /api/* (existing rewrite) --> api   setup, plan, tickets, code runs, history, report, OpenRouter connect
   `-- wss:// (direct, ticket)  --> voice  live call
                                     |-- ffmpeg          clean and resample, one process per call
                                     |-- Silero VAD      speech start and end
@@ -158,11 +340,12 @@ Browser (web)
                                     |-- OpenRouter      streamed reply
                                     |-- Kokoro          sentence to speech
                                     `-- event sink      batches to Postgres, never blocks
+api --> runner (separate service, section 5.5)
 api and voice share Postgres. Browsers never see it.
 ```
 
 - **`backend/cmd/voice`**: a second binary in the same Go module, so it reuses `config`, `db`, `auth` and `openrouter`. It has its own Dockerfile with cgo, ffmpeg and the speech libraries.
-- **`backend/internal/interview`**: domain logic, HTTP handlers, prompts, plan, report, quotas and store. No audio code.
+- **`backend/internal/interview`**: domain logic, rounds, levels, HTTP handlers, prompts, plan, report, quotas and store. No audio code.
 - **`backend/internal/voice`**: socket protocol, session loop, turn-taking and engine adapters.
 - Keeping voice in its own process means a crash in a native library, or a CPU spike, can't take down the main site. Give it a CPU limit in Compose so the API and PDF rendering keep working.
 
@@ -176,7 +359,7 @@ type Conductor   interface { Reply(ctx context.Context, turn TurnInput, out func
 
 `Conductor` is the seam for the local agent connector later.
 
-### 5.3 Speech engines
+### 6.3 Speech engines
 
 ffmpeg, Whisper and Kokoro are **[Decided]**. The runtime is **[Suggested]**: compare these in slice 0 and pick by measurement.
 
@@ -187,7 +370,7 @@ Start with `base.en` and `small.en` for Whisper, and compare full and int8 Kokor
 
 **Role of ffmpeg:** one long-lived process per call, reading the browser's audio on stdin and writing 16 kHz mono PCM on stdout, with a high-pass filter and light noise reduction. Use low-latency flags and measure the delay it adds. Filters that need long look-ahead, such as two-pass loudness normalisation, don't belong in a live call. Build the arguments in code; never pass user text to it.
 
-### 5.4 Live connection
+### 6.4 Live connection
 
 **Transport [Suggested]:** WebSocket first, behind an interface so WebRTC can be added later. The API is published through a Cloudflare Tunnel, and WebRTC media needs UDP that the tunnel's public hostnames don't carry.
 
@@ -203,27 +386,33 @@ Start with `base.en` and `small.en` for Whisper, and compare full and int8 Kokor
 | | binary | 16-bit mono PCM, about 20 ms per frame |
 | | `played {turn, ms}` | How much of the reply was actually heard |
 | | `answer_done`, `hold`, `text {text}`, `mute`, `end` | User controls |
+| | `artifact {tool, version, content}` | Snapshot of notes, code or board (section 5.3) |
+| | `tool {name}` | The user switched tools |
 | Server → browser | `state {value, position?}` | queued, listening, thinking, speaking, ended |
 | | `caption {role, turn, text, final}` | Live captions |
 | | binary | Reply audio, tagged with its turn number |
+| | `artifact_saved {tool, version}` | The snapshot is stored |
+| | `suggest_tool {name}` | Highlight a rail icon |
 | | `stop_playback {turn}` | The user interrupted: drop queued audio now |
 | | `time {remainingMs}` | The server's clock is the truth |
-| | `event {...}` | Engine room event (section 10) |
+| | `event {...}` | Engine room event (section 11) |
 | | `error {code, message, retryable}` | Codes in the style of `httpx.APIError` |
 
-Limit message sizes and rates, ping every 20 seconds, and close slow or silent clients. Every goroutine, ffmpeg process and engine call belongs to one cancellable session context.
+There is no message for camera video, on purpose. Test results reach the voice service from the API, never from the browser, so they can't be faked. Limit message sizes and rates, ping every 20 seconds, and close slow or silent clients. Every goroutine, ffmpeg process and engine call belongs to one cancellable session context.
 
-### 5.5 One turn
+### 6.5 One turn
 
 1. Audio passes through ffmpeg into the VAD. Speech is cut into segments at pauses, and each segment is transcribed as soon as it ends. When a long answer finishes, only its last segment is left to transcribe.
-2. When the turn is judged complete (section 5.6), the transcript, plan state and history go to the LLM as a streamed request.
+2. When the turn is judged complete (section 6.6), the transcript, plan state, history and any changed work (section 5.3) go to the LLM as a streamed request.
 3. The reply is split into sentences as it arrives. The first goes to Kokoro immediately, and the rest follow in order.
 4. Audio is sent as it is produced. The browser plays it from a queue it can drop instantly.
 5. The transcript keeps what was **heard**, not what was generated.
 
 Never speak two answers to one turn. A retry or fallback may only happen before any audio from the first attempt was sent. If a stream fails after that, finish cleanly with a short bridge line such as "Sorry, let me put that differently", then continue.
 
-### 5.6 Turn-taking and interruptions
+### 6.6 Turn-taking and interruptions
+
+These rules are for conversation. While the user is coding or drawing, section 5.4 applies.
 
 - **End of answer [Suggested]:** start with 700 ms of silence. Wait longer, up to 2.5 s, when the text so far looks unfinished: it ends in "and", "so", "because", a filler word or an incomplete clause. Tune this on real recordings. Cutting someone off mid-thought is worse than replying half a second later.
 - **Early start [Suggested]:** transcription, and optionally the LLM call, may start at 300 ms of silence and be cancelled if speech resumes. Count cancelled tokens toward cost.
@@ -231,7 +420,7 @@ Never speak two answers to one turn. A retry or fallback may only happen before 
 - **Short sounds** such as "mm-hm" pause playback and then resume it, rather than ending the reply.
 - Turn on the browser's echo cancellation, noise suppression and gain control. Test with laptop speakers: the interviewer must not interrupt itself.
 
-### 5.7 Speed targets **[Suggested]**
+### 6.7 Speed targets **[Suggested]**
 
 Measured from the moment the user stops speaking to the first sound they hear. This includes the end-of-answer wait.
 
@@ -243,11 +432,11 @@ Measured from the moment the user stops speaking to the first sound they hear. T
 | First audio from Kokoro | 250 ms |
 | **Total, one call** | **1.7 s median, 2.8 s at p95** |
 
-Starting early (section 5.6) overlaps some stages and is the main way to get lower. If the server can't meet these, report the real figures and the options. Don't hide a miss.
+Starting early (section 6.6) overlaps some stages and is the main way to get lower. If the server can't meet these, report the real figures and the options. Don't hide a miss.
 
-## 6. Language models
+## 7. Language models
 
-### 6.1 Choice
+### 7.1 Choice
 
 | | Model | Input / output, per million tokens |
 |---|---|---|
@@ -260,7 +449,7 @@ These prices come from OpenRouter's list as copied on 23 December 2026. **They m
 - Always send a price ceiling. Suggested: `max_price: {"prompt": 0.10, "completion": 0.60}`.
 - If a configured model has disappeared, log it, use the next one and warn the admin.
 
-### 6.2 Request settings **[Suggested]**
+### 7.2 Request settings **[Suggested]**
 
 ```json
 {
@@ -283,48 +472,60 @@ These prices come from OpenRouter's list as copied on 23 December 2026. **They m
 - **Streaming details** from [OpenRouter's documentation](https://openrouter.ai/docs/api_reference/streaming): skip lines that start with `:`; an error can arrive inside a 200 response as a chunk with a top-level `error`; usage arrives in a last chunk before `[DONE]`. Cancelling stops billing only with some providers, so count a cancelled reply at its full `max_tokens` until the real figure is known.
 - The plan and the report aren't live, so they may use a longer timeout and, if the benchmark shows it helps, reasoning.
 
-### 6.3 Benchmark before fixing the order **[Decided: benchmark in English and Hinglish]**
+### 7.3 Benchmark before fixing the order **[Decided: benchmark in English and Hinglish]**
 
-Write `backend/cmd/voicebench`. For each model, run 30 interview turns in English and 30 in Hinglish (Hindi and English mixed, in Latin script), and report:
+Write `backend/cmd/voicebench`. For each model, run 30 interview turns in English and 30 in Hinglish, spread over the six rounds and including turns with code and board text (Hindi and English mixed, in Latin script), and report:
 
 - time to first token and to first full sentence, median and p95
 - failures, timeouts, and replies that broke the rules (too long, several questions, markdown)
-- quality of follow-ups: specific to the answer, challenges vagueness, stays in role. Score blind, on a written rubric, with the owner checking a sample.
+- quality of follow-ups: specific to the answer, challenges vagueness, stays in role, refers correctly to the code or board. Score blind, on a written rubric, with the owner checking a sample.
 - real cost per interview
 
 Commit the results as a table in `docs/ai-interviewer.md`. The benchmark spends real money, so print an estimate first and respect a `--max-usd` flag.
 
 **Spoken Hinglish is a separate question from model quality.** Whisper's `.en` models don't handle Hindi. Kokoro publishes four Hindi voices, all graded C on its [voice list](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md), while the sherpa-onnx page lists its Kokoro builds as English or Chinese and English. So version 1 speaks and expects English **[Suggested]**. Measure how well a multilingual Whisper model copes with Hinglish, and record it for a later decision.
 
-## 7. Feedback report
+## 8. Feedback report
 
 Built after the call, in the background. Save `report_status` in Postgres and let a worker pick up pending reports, so a restart doesn't lose one. Aim for under 60 seconds.
 
 - **Summary:** three or four sentences.
-- **Scores, 1 to 5, each with evidence:** technical depth, system design and trade-offs, reliability and operations, ownership and leadership, clarity and structure. **[Suggested]** Mark an area "not covered" rather than guessing.
-- **What worked** and **what to improve**, each tied to a quote and its time in the call.
+- **Scores, 1 to 5, each with evidence**, judged against the level (section 4.3). Mark an area "not covered" rather than guessing. Suggested areas:
+
+  | Round | Scored on |
+  |---|---|
+  | Hiring manager | Impact and evidence, ownership, collaboration, judgement, fit with the job |
+  | DSA | Problem understanding, approach, complexity, correctness, communication |
+  | LLD | Model and responsibilities, interfaces, extensibility, edge cases and concurrency, communication |
+  | HLD | The seven areas in `internal/design/evaluate.go` |
+  | AI engineer | LLM application design, retrieval and data, evaluation, production concerns, communication |
+  | Machine coding | The criteria stored with each problem |
+
+- **For HLD and LLD:** the marked-up board from section 5.6.
+- **For code rounds:** tests passed, computed by the server, and hints used.
+- **What worked** and **what to improve**, each tied to a quote and its time in the call, or to a line of code or a part of the board.
 - **A tighter version** of the user's weakest answer, using only facts they gave.
 - **Speaking habits** computed in code, not by the model: longest answer, share of talking time, time before the first concrete result, filler words.
 - **Three things to practise next.**
 
 Rules:
 
-- **Every quote must be real.** The server checks each quote against the transcript, ignoring case, spacing and punctuation. Drop any item whose quote doesn't match.
+- **Every quote must be real.** The server checks each quote against the transcript, ignoring case, spacing and punctuation. Drop any item whose quote doesn't match. Check code lines the same way, and board findings as in section 5.6.
 - Never invent experience or numbers for the user.
 - Label it as practice feedback, not a hiring prediction. No "you would be hired".
 - An interview with under 3 minutes of talking gets a short note instead of scores.
 
 **Free and own-key reports [Suggested]:** free users get the summary, scores and top three improvements. Users with their own key get everything. Say so plainly in the UI.
 
-## 8. Access, limits and cost
+## 9. Access, limits and cost
 
-### 8.1 Two ways to use it **[Decided]**
+### 9.1 Two ways to use it **[Decided]**
 
 | | Free | Own OpenRouter account |
 |---|---|---|
 | Needs | Verified account | Verified account and a connected key |
 | Interviews | One a day | Several, within a fair daily limit |
-| Length | 15 minutes | Up to 60 minutes **[Suggested]** |
+| Length | 15 minutes, see question 1 in section 20 | Up to 60 minutes, 90 for machine coding **[Suggested]** |
 | Voice limit | 15 minutes a day | 2 hours a day **[Suggested]**, because speech runs on our server |
 | Model | Fixed | The user chooses |
 | LLM cost | Platform key | The user's account |
@@ -333,18 +534,18 @@ Rules:
 - Never paste keys in a chat, commit them or log them.
 - With neither key, development uses fakes, so the whole flow runs offline.
 
-### 8.2 Limits **[Suggested]**
+### 9.2 Limits **[Suggested]**
 
 - **Free day:** resets at midnight in a configured time zone (`INTERVIEW_DAY_TZ`), and the UI shows when. Don't trust the browser's time zone.
 - **When a free interview is used up:** after the user has spoken for 60 seconds in total. A failure on our side before 5 minutes gives it back, at most twice a day.
-- **Hidden token cap per free interview:** 300,000 input and 10,000 output tokens, plan and report included. For scale, 25 turns at about 6,000 input tokens is 150,000. Near the cap the interviewer wraps up; a call never stops mid-sentence.
+- **Hidden token cap per free interview:** 400,000 input and 10,000 output tokens, plan and report included. For scale, 25 turns at about 6,000 input tokens is 150,000, and code or board text can add up to about 5,000 tokens a turn. Near the cap the interviewer wraps up; a call never stops mid-sentence.
 - **Global daily budget:** `INTERVIEW_DAILY_BUDGET_USD`. Reserve the worst-case cost when an interview starts and settle it at the end. When it can't be reserved, show "Free slots are full today", the reset time and the own-key option.
 - **Calls at once:** `INTERVIEW_MAX_CALLS`, set from the load test. Extra users see "You're number 3 in line". Someone who leaves loses their place, and quota isn't used while waiting.
 - One live interview per user at a time.
 
 Enforce all of this on the server. Check and reserve quota in a single transaction, so two tabs can't start two free interviews.
 
-### 8.3 Connecting an OpenRouter account **[Suggested]**
+### 9.3 Connecting an OpenRouter account **[Suggested]**
 
 Use [OpenRouter's OAuth PKCE flow](https://openrouter.ai/docs/guides/overview/auth/oauth), so users never paste a key.
 
@@ -359,68 +560,72 @@ If their key fails during a call, say why (no credit, revoked, rate limited) and
 
 **Model picker [Decided]:** show 4 or 5 models that passed the benchmark, then "Show all" with prices from the live list. Leave out models that can't stream text, and warn about those that always reason.
 
-### 8.4 Usage records from day one **[Suggested]**
+### 9.4 Usage records from day one **[Suggested]**
 
 Record every LLM call, including cancelled and failed ones: user, session, purpose (plan, reply, report), who paid (platform or user), model, provider, tokens, reported cost and time. Also record speech seconds processed. Add platform totals, never individual users, to `/api/admin/stats`.
 
-### 8.5 Visitor sample **[Open]**
+### 9.5 Visitor sample **[Open]**
 
-A 2-minute sample without sign-in was suggested and isn't part of slices 1 to 4. `CLAUDE.md` allows public routes only for shared resumes, so it needs the owner's explicit approval, an updated rule, bot protection and a limit per address. A recorded sample call in the engine room shows the product without that risk, so offer it first.
+A 2-minute sample without sign-in was suggested and isn't part of any slice. `CLAUDE.md` allows public routes only for shared resumes, so it needs the owner's explicit approval, an updated rule, bot protection and a limit per address. A recorded sample call in the engine room shows the product without that risk, so offer it first.
 
-## 9. Data
+## 10. Data
 
-### 9.1 Tables **[Suggested]**
+### 10.1 Tables **[Suggested]**
 
 Use the next free migration number (00015 is the latest today). Schema `app`, row level security on, no policies, as in every other table.
 
 | Table | Holds |
 |---|---|
-| `interview_sessions` | `id`, `user_id`, optional `resume_id`, `workspace_id`, `job_id` (set null on delete), `role_title`, `job_post`, `resume_context` (contact details removed), `plan jsonb`, `access` (`free`, `own_key`), `model`, `status` (`draft`, `ready`, `queued`, `live`, `ended`, `failed`), `end_reason`, `limit_seconds`, `spoken_seconds`, `started_at`, `ended_at`, `report_status`, `report jsonb` |
+| `interview_sessions` | `id`, `user_id`, `resume_id` (set null on delete), `round` (`hiring_manager`, `dsa`, `lld`, `hld`, `ai_engineer`, `machine_coding`), `level`, `level_source` (`detected`, `chosen`), `company`, `job_description`, `problem_ref`, `resume_context` (contact details removed), `plan jsonb`, `access` (`free`, `own_key`), `model`, `status` (`draft`, `ready`, `queued`, `live`, `ended`, `failed`), `end_reason`, `limit_seconds`, `spoken_seconds`, `started_at`, `ended_at`, `report_status`, `report jsonb` |
 | `interview_turns` | `session_id`, `seq`, `role`, `text`, `started_ms`, `ended_ms`, `interrupted` |
+| `interview_artifacts` | `session_id`, `tool` (`notes`, `code`, `board`), `version`, `content jsonb`, `updated_at`; primary key (`session_id`, `tool`). Latest version only |
+| `interview_code_runs` | `session_id`, `at_ms`, `language`, `source`, `stage`, `passed`, `total`, `submitted` |
 | `interview_events` | `session_id`, `seq`, `at_ms`, `kind`, `data jsonb` |
 | `interview_tickets` | `ticket_hash`, `session_id`, `user_id`, `expires_at`, `used_at` |
 | `interview_free_days` | `user_id`, `day`, `session_id`; primary key (`user_id`, `day`) |
 | `interview_budget_days` | `day`, `reserved_usd`, `spent_usd` |
-| `ai_usage` | One row per LLM call (section 8.4) |
+| `ai_usage` | One row per LLM call (section 9.4) |
 | `openrouter_connections` | `user_id` (primary key), `key_cipher`, `key_version`, `created_at` |
+
+For `board`, `content` is the Excalidraw scene plus the last Mermaid source. Keep only elements that aren't deleted, reject embedded files, and cap it at 1 MB.
 
 Copying `resume_context` keeps a report correct after the resume is edited. It is deleted with the session.
 
-### 9.2 API
+### 10.2 API
 
 Handlers follow the existing pattern: `Register(mux, requireUser, requireVerified)`, JSON errors through `httpx`, and 404 for anything the user doesn't own.
 
 | Method and path | Does |
 |---|---|
 | `GET /api/interviews` | List own interviews |
-| `POST /api/interviews` | Create from `{resumeId, jobPost?, trackedJobId?, workspaceId?, model?}` and start the plan |
-| `GET /api/interviews/{id}` | Session, plan status (not its content), transcript, report |
-| `DELETE /api/interviews/{id}` | Delete it with its transcript, events and report |
+| `POST /api/interviews` | Create from `{resumeId, round, level?, jobDescription?, company?, model?}` and start the plan |
+| `GET /api/interviews/{id}` | Session, plan status (not its content), transcript, saved work, report |
+| `DELETE /api/interviews/{id}` | Delete it with its transcript, work, events and report |
 | `POST /api/interviews/{id}/ticket` | Check quota and mint a ticket for the live call |
+| `POST /api/interviews/{id}/runs` | Run or submit code for the interview's problem |
 | `GET /api/interviews/{id}/events` | Engine room replay |
 | `POST /api/interviews/{id}/report` | Retry a failed report |
+| `GET /api/interviews/options` | Rounds, levels, companies, and the detected level for a resume |
 | `GET /api/interviews/access` | What the user can start now, and when it resets |
 | `GET /api/interviews/models` | Tested models, and the full list for own-key users |
-| `POST /api/openrouter/connect`, `POST /api/openrouter/callback`, `DELETE /api/openrouter/connection` | Section 8.3 |
+| `POST /api/openrouter/connect`, `POST /api/openrouter/callback`, `DELETE /api/openrouter/connection` | Section 9.3 |
 
-### 9.3 Retention and privacy
+### 10.3 Retention and privacy
 
 - Audio is never written to disk or logged. **[Suggested]**
-- Transcripts and reports stay until the user deletes them. Detailed events are removed after 30 days. **[Suggested]** Keep anonymous totals.
-- Logs hold ids, codes and timings. Never transcripts, resumes, job posts, tickets or keys.
+- Camera video never reaches the server.
+- Transcripts, saved work and reports stay until the user deletes them. Detailed events are removed after 30 days. **[Suggested]** Keep anonymous totals.
+- Logs hold ids, codes and timings. Never transcripts, resumes, job descriptions, code, tickets or keys.
 - Update `web/app/privacy/page.tsx`: speech processed on our server, text sent through OpenRouter, what is stored, and how to delete it.
 
-### 9.4 Workspaces
-
-When a session belongs to a workspace, call the existing `workspace.RecordCompletion(ctx, pool, userID, workspaceID, activityID, "mock_interview", sessionID)` for its open `count` activity of kind `mock_interview`. It already ignores repeats. Count only interviews with at least 5 minutes of conversation. Don't write `user_skills.demonstrated_level` yet **[Open]**.
-
-## 10. Engine room
+## 11. Engine room
 
 The engine room itself is **[Decided]**. The owner asked that users can see what is really happening behind the scenes. Its contents below are **[Suggested]**.
 
 - **Live pipeline:** mic, ffmpeg, Whisper, LLM, Kokoro, speaker. A stage lights up only when it is really working.
 - **Timing for each reply:** a waterfall of the end-of-answer wait, transcription, first LLM token, first audio and total.
 - **Interruptions:** how fast speech stopped and how many sentences were dropped.
+- **What the interviewer can see:** which tool's content was included in the turn, and its size.
 - **Model and cost:** model that answered, tokens, cost so far, retries and fallbacks.
 - **Server load:** calls running and queue length, as anonymous totals.
 - **Replay:** after the call, move through the timeline and see why a reply was slow. The transcript appears beside it; there is no audio, because none is stored.
@@ -435,15 +640,126 @@ Every stage emits timed events from slice 1, because they are also how you tune 
 
 **Kafka [Open]:** Kafka was suggested for storing events, scoring and replay, never in the live audio path. The repository has no Kafka today, and one server with a handful of calls doesn't need it. Start with an `EventSink` interface that writes batches to Postgres. Add Kafka behind the same interface only if the owner confirms it.
 
-## 11. Configuration
+## 12. Design and motion
+
+The owner wants the interface to impress, with excellent animation, **in the design language the app already has** **[Decided]**. This section is **[Suggested]**.
+
+### 12.1 The design language today
+
+From `design.md`, `web/app/globals.css` and the components. `design.md` stays the source of truth.
+
+- **Colour:** indigo primary by default, slate neutrals. The accent is computed from three variables (`--al`, `--ac`, `--ah`), and the user can switch it to blue, violet, emerald, teal, rose or amber. Dark mode is neutral grey: colour appears only through the accent. Never hard-code a hue, including in animations.
+- **Type:** Plus Jakarta Sans, with JetBrains Mono for code and numbers from the system. Compact sizes, bold headings.
+- **Shape:** 8 px base radius, `rounded-xl` cards, one-pixel borders, `shadow-xs` and nothing heavier except dialogs.
+- **Surfaces:** plain cards in the app. The grid-and-grain "paper" background is for public pages only. The hard-shadow logo is unique and isn't a style to repeat.
+- **Code editor:** always dark, in both themes.
+- **Whiteboard:** follows the app's light or dark theme. Hide Excalidraw's own menus that the interview doesn't need, and use the app's accent and buttons around it. Its hand-drawn look is fine on the canvas only.
+- **Motion today:** little. `tw-animate-css` fades and slides for Radix overlays (100 to 200 ms), hover transitions, and slow floating icons on public pages. There are no motion tokens and no motion library.
+
+### 12.2 Motion principles
+
+1. **Motion explains.** It shows where something came from, what changed, or that the system heard you. If it does none of these, leave it out.
+2. **Fast in the tool, generous in the moments.** Controls respond in 150 to 250 ms. Longer sequences belong to rare moments: entering an interview and opening a report.
+3. **Everything can be interrupted.** Nothing blocks a click, and quick switching never jumps or replays.
+4. **Real signals only.** The interviewer's animation follows the actual sound, and the engine room follows actual events.
+5. **Reduced motion** keeps fades and removes movement.
+6. Animate `transform` and `opacity`. Audio comes first: if frames drop during a call, simplify the animation.
+
+Add motion tokens (easing curves and three durations) to `globals.css`, and document them in `design.md` before animating anything.
+
+### 12.3 Where to spend the effort
+
+| Moment | Idea |
+|---|---|
+| **Start panel** | Slides in as one piece. Picking a round moves a shared highlight between cards and updates the length and level in place. |
+| **Entering the interview** | The chosen round's icon carries over from the panel and becomes the interviewer's presence as the full-screen view opens. |
+| **The interviewer** | An abstract shape in the accent colour, not a face. It breathes while listening, gathers while thinking, and moves with the real loudness of the voice. The state is also written in text. |
+| **Switching tools** | The rail indicator slides to the new icon. The interviewer moves from centre stage to the side column as one object. The tool itself appears at once, because people switch often. |
+| **Captions** | Words settle in as they are confirmed, without moving lines already being read. |
+| **Interrupting** | The interviewer's shape quiets at the same moment as its voice. |
+| **Tests** | Results appear in order as they arrive. Passing the last one gets a small, single celebration. |
+| **Engine room** | Pulses travel between stages as real events arrive, and each reply draws its timing bar. |
+| **Report** | Scores draw in once, then the quotes. The second visit shows everything immediately. |
+
+Don't animate typing, code, canvas edits, keyboard-triggered actions or the timer's every second.
+
+### 12.4 Recommended agent skills
+
+Checked on 24 December 2026 by reading each skill's files. They cover separate jobs, so they don't pull against each other.
+
+| Skill | Source | Use it for |
+|---|---|---|
+| `animate` | [emilkowalski/skills](https://github.com/emilkowalski/skills) (MIT) | Building one animation: whether to animate, then curve, duration and exit |
+| `choreograph` | same | Moments with several moving parts: entering the interview, stage to column, the report |
+| `interrupt-ui` | same | Checking that quick switching and closing never jump or block |
+| `review-animations` | same | The final motion review. It only runs when you call it |
+| `vercel-react-view-transitions` | [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills) | Page and shared-element transitions with React's `<ViewTransition>`. The app's React 19.3 supports it, and unsupported browsers just skip the animation |
+| `web-design-guidelines` | same | Final check of accessibility, focus, forms and touch targets |
+
+```bash
+npx skills@latest add emilkowalski/skills --skill animate --skill choreograph --skill interrupt-ui --skill review-animations
+npx skills@latest add vercel-labs/agent-skills --skill vercel-react-view-transitions --skill web-design-guidelines
+```
+
+Install them for this project only. Read what was installed before using it, then commit the files, so the versions stay fixed. If the installer's options have changed, check its `--help`.
+
+**How to use them on each screen**
+
+1. Read `design.md` and section 12.1. **`design.md` wins** over any skill on colour, type, spacing, radius and components.
+2. Build the screen with no motion until it works and looks right.
+3. Use `animate` for single elements, `choreograph` when several move together, and `vercel-react-view-transitions` between pages.
+4. Run `interrupt-ui`, then `review-animations`, then `web-design-guidelines`. Fix what they find.
+5. Show the owner a short recording in light and dark.
+
+**Motion library:** use CSS and view transitions first. Add [`motion`](https://motion.dev) (MIT, supports React 19) only where springs or moving layouts need it, such as the interviewer moving to the side column. Its own free skill, installed with `npx motion-ai`, is optional; it also sets up an MCP server, so ask the owner first.
+
+**Left out on purpose:** `frontend-design`, `impeccable` and similar skills that set a visual direction. They are good for new products, but this app already has a direction, and they would compete with `design.md`. GSAP is also unnecessary here.
+
+## 13. Reducing the product to two features
+
+**[Decided]:** remove workspaces, the job tracker and job matching. Keep only resumes and mock interviews. How to do it is **[Suggested]**: this is a live product with user data, so **hide first, and delete data only after the owner approves it**.
+
+### 13.1 What goes, stays and moves
+
+| Area | What happens |
+|---|---|
+| **Resumes** | Stay complete: builder, upload, versions, sharing, PDF, checks. They live in their own `resumes` table. A workspace only links to them, so nobody loses a resume. |
+| **Workspaces** | Remove the pages, plan, knowledge and suggestions. |
+| **Practice tests, coding practice, machine coding and design boards** | These pages exist only inside workspaces, so they go too. Their problem banks, editor, runner and component catalog are reused by interviews (sections 4.2 and 5). The React Flow canvas goes with the old boards. |
+| **Job tracker** | Remove the pages. |
+| **Job match** | Remove `/job-match`, and "Job keyword match" in the builder's Check panel along with its link. The other resume checks stay. |
+| **Chrome extension** | It only saves jobs to the tracker, so it has no purpose without it. Its documentation says it isn't published. Retire it with the tracker **[Open]**. |
+
+### 13.2 Traps in the code
+
+- `experienceYears` (`lib/resume/job-match.ts`) and `seniorityFor` (`lib/workspace/meta.ts`) are needed for difficulty. Move them before removing those files.
+- `code_problems.topic_key` references `mcq_topics`, so dropping the tests' tables would delete the coding problems. `mcq.Sync` fills that table when the API starts. Separate them first.
+- `internal/mcq` and `internal/codeprob` import `internal/workspace`.
+- `code_attempts`, `mc_sessions` and `design_boards` require a `workspace_id`. Don't bend them to fit interviews. Interviews get their own tables (section 10.1).
+- `job_resume_snapshots` holds copies of resumes that people sent with applications. A user may have no other copy.
+- Deleting a workspace deletes its tests, attempts, boards and plan with it.
+
+### 13.3 Steps
+
+1. **Hide.** Behind one setting, `LEGACY_FEATURES`: remove the sidebar items, entry points and landing page mentions. Redirect old page addresses to `/mock-interview`, or to `/resumes` while interviews aren't open yet. Reads keep working, writes stop. The database doesn't change, and switching the setting back restores everything.
+2. **Tell users.** People with saved jobs, plans or boards see a notice with the date and a **Download my data** button: a JSON file with their tracked jobs, notes, interviews, resume snapshots, plans and boards. Only their own data, tested with two accounts.
+3. **Remove the code** once the owner is happy with the hidden version. Keep the tables.
+4. **Delete the data.** Only after the owner approves in writing, at least 30 days after the notice, with a backup that has been restored successfully somewhere else. Write one new migration. Never edit old ones.
+
+Also update `proxy.ts`, page metadata, the landing page, `/privacy`, `docs/architecture.md`, `docs/decisions.md`, and mark `docs/workspaces.md`, `docs/job-tracker.md` and `docs/extension.md` as retired.
+
+## 14. Configuration
 
 Add to `backend/internal/config` and `.env.example`. Real values stay in the server's env file.
 
 | Variable | Suggested default | Meaning |
 |---|---|---|
 | `INTERVIEW_ENABLED` | `false` | Feature switch for API and web |
+| `INTERVIEW_ROUNDS` | `hiring_manager` | Rounds users can start; the rest show as "Soon" |
+| `LEGACY_FEATURES` | `true` | Workspaces, job tracker and job match (section 13) |
+| `RUNNER_URL` | empty | Runner service. Code rounds are off without it |
 | `INTERVIEW_OPENROUTER_API_KEY` | empty | Platform key for free interviews |
-| `INTERVIEW_MODELS` | the two in section 6.1 | Live models, in order |
+| `INTERVIEW_MODELS` | the two in section 7.1 | Live models, in order |
 | `INTERVIEW_REPORT_MODELS` | same | Plan and report |
 | `INTERVIEW_MAX_PRICE_IN` / `_OUT` | `0.10` / `0.60` | USD per million tokens |
 | `INTERVIEW_DAILY_BUDGET_USD` | `0.50` | Total for free interviews |
@@ -456,46 +772,60 @@ Add to `backend/internal/config` and `.env.example`. Real values stay in the ser
 | `VOICE_MODELS_DIR` | none | Speech model files |
 | `VOICE_ENGINE` | `fake` | `fake`, or the runtime chosen in slice 0 |
 
-## 12. Security checklist
+## 15. Security checklist
 
 - Two-account tests for every new route, ticket, event stream and report (`CLAUDE.md`).
 - A ticket works once, for one session and one user, and expires.
-- Resume, workspace and tracked job ids are looked up by `user_id` before use.
+- Resume ids are looked up by `user_id` before use.
+- Hidden tests, expected answers and reference solutions never leave the server.
+- Untrusted code runs only in the runner service, which has no network, secrets or database access.
+- No camera video leaves the browser.
 - The socket rejects unknown origins, oversized frames and audio before authentication.
 - User text never reaches a shell, ffmpeg arguments, a file path or a log line.
 - Model output is untrusted: render it as text, never HTML.
+- Mermaid source and saved boards are untrusted: use Mermaid's `strict` security level, limit length and edges, and validate the scene on the server.
 - The voice container runs as a non-root user, read-only, with no capabilities, no Docker socket, and CPU and memory limits.
 - Keys are encrypted at rest and never appear in errors, events or logs.
 - The connect flow rejects a state that is expired, reused or belongs to another user.
 
-## 13. Testing
+## 16. Testing
 
 - **Unit:** turn detection, sentence splitting, history trimming after an interruption, quota and budget races, quote checking, contact removal, key encryption, stream parsing including errors inside a 200.
 - **Race detector** on the voice packages. A test that opens and drops many calls and proves no goroutine or ffmpeg process is left behind.
 - **End to end, offline:** recorded or generated speech through the real ffmpeg, VAD, Whisper and Kokoro with a fake LLM. Generated voices are easier to recognise than people, so also collect a small set of real recordings, with permission, and keep them out of the public repository.
+- **Rounds:** for each round and level, scripted candidates (strong, average, vague, silent) with a fake LLM for flow and a real one for quality.
+- **Workbench:** switching tools quickly, refreshing and reconnecting never lose work. Board and code text match what is on screen.
+- **Diagrams:** each of the five Mermaid types becomes editable shapes, and any other type gives a clear message. Loose arrows, renamed shapes, deleted shapes and freehand strokes read correctly.
+- **Design checks:** for each question, at least two different good designs and three with a planted flaw. Rules must catch every flaw they cover, and the good designs must not be marked wrong. Include one good design that looks nothing like the expected one.
+- **Product reduction:** an account with workspaces, tracked jobs and linked resumes keeps every resume, sees the notice and downloads only its own data.
 - **Technical words:** at least 100 sentences with terms such as Kafka, Redis, idempotency, sharding, p99, Kubernetes and PostgreSQL. Report the error rate on those terms separately. Include Indian English accents.
 - **Load:** raise the number of calls until p95 misses the target or audio stutters. Set `INTERVIEW_MAX_CALLS` below that point and commit the numbers with the hardware described in general terms.
-- **By hand:** iOS Safari, Android Chrome, laptop speakers without headphones, a Bluetooth headset, a weak connection, refused mic permission, a phone call arriving mid-interview.
+- **By hand:** iOS Safari, Android Chrome, laptop speakers without headphones, a Bluetooth headset, a weak connection, refused mic or camera permission, a phone call arriving mid-interview.
 - `pnpm verify` passes before every commit.
 
-## 14. Delivery
+## 17. Delivery
 
-Stop after each slice, show it working with real measurements, and wait for the owner before going on. Keep everything behind `INTERVIEW_ENABLED` until launch.
+Stop after each slice, show it working with real measurements, and wait for the owner before going on. Keep interviews behind `INTERVIEW_ENABLED` until launch. Rounds ship in the order of what they need: voice alone first, then the whiteboard, then code that has to run.
 
 | Slice | Scope | Done when |
 |---|---|---|
-| **0. Measure** | `voicebench`: speech engines on this server, then the two LLMs. No UI. | Speed and accuracy tables exist, the runtime is chosen, and the owner has seen whether the targets are realistic. |
-| **1. One spoken interview** | Schema, setup page, ticket, voice service, plan, Staff Backend interviewer, captions, timed events. Owner's account only. | A 15-minute interview runs from start to finish in Chrome, with median and p95 reply times recorded. |
-| **2. Natural conversation** | Interruptions, thinking pauses, reconnect, fallback model, basic live engine room, phones. | Interrupting stops speech within 300 ms at the median, the interviewer doesn't interrupt itself on laptop speakers, and history matches what was heard. |
-| **3. Feedback report** | Report, quote checks, speaking habits, history, delete, replay, workspace completion. | Every quote in 20 sample reports is in the transcript, and the owner finds the advice useful. |
-| **4. Open to users** | Free day, budget, token cap, queue, OpenRouter connect, model picker, admin totals, privacy page, load test. | Two tabs can't get two free interviews, a used-up budget shows the right message, two-account tests pass, and call limits come from the load test. |
-| **5. Launch** | Remove `soon` from the sidebar and landing page, add `/mock-interview` and `/interview` to the `proxy.ts` matcher, deploy, watch. | Owner approves. |
+| **0. Measure** | `voicebench`: speech engines on this server, then the two LLMs. Count the problems in each bank. No UI. | Speed and accuracy tables exist, the runtime is chosen, and the owner has seen whether the targets are realistic. |
+| **1. First spoken interview** | Start panel, schema, ticket, voice service, plan, levels, **hiring manager** round, captions, notes, timed events. Owner's account only. | A 15-minute interview runs from start to finish in Chrome, with median and p95 reply times recorded. |
+| **2. Natural conversation** | Interruptions, thinking pauses, reconnect, fallback model, basic live engine room, camera tile, phones. | Interrupting stops speech within 300 ms at the median, the interviewer doesn't interrupt itself on laptop speakers, and no camera video leaves the browser. |
+| **3. Whiteboard rounds** | Icon rail, Excalidraw whiteboard with Mermaid tab, scratch code editor, design checks during the interview (section 5.6), silence rules, **HLD, AI engineer and LLD**. | Switching tools loses nothing, and in 10 test interviews the interviewer correctly refers to what is on the board. The design check tests in section 16 pass. |
+| **4. Feedback report** | Report for each round, marked-up board, quote checks, speaking habits, history, delete, replay. | Every quote in 20 sample reports is in the transcript, and the owner finds the advice useful. |
+| **5. Open to users** | Free day, budget, token cap, queue, OpenRouter connect, model picker, admin totals, privacy page, load test. Hide the old features (section 13.3, steps 1 and 2). | Two tabs can't get two free interviews, two-account tests pass, resumes work for everyone who had a workspace, and call limits come from the load test. |
+| **6. Launch** | Design and motion pass on every screen (section 12), landing page, deploy, watch. | Owner approves. |
+| **7. Code rounds** | Separate runner service, hostile-program tests, more languages, **DSA and machine coding**. | The runner passes the tests in section 5.5, and code runs don't push reply times past the target. |
+| **8. Clean up** | Remove old code, then old data (section 13.3, steps 3 and 4). | Owner approves each step separately. |
 
-Update `docs/architecture.md`, `docs/decisions.md` and `docs/backlog.md` as you go, and write `docs/ai-interviewer.md` for how it really works. This PRD stays as the original brief.
+Until slice 7, show DSA and machine coding in the panel as "Soon", using the existing pattern in `design.md`. Build every screen to `design.md` from the start; slice 6 is for polish, not repair.
 
-**Ask the owner before:** changing the Cloudflare Tunnel or DNS, deploying, running a migration on the production database, spending more than $1 on benchmarks, or deleting anything.
+Update `docs/architecture.md`, `docs/decisions.md` and `docs/backlog.md` as you go, and write `docs/ai-interviewer.md` for how it really works. This PRD stays as the brief.
 
-## 15. Later phases
+**Ask the owner before:** changing the Cloudflare Tunnel or DNS, deploying, running a migration on the production database, hiding features on the live site, spending more than $1 on benchmarks, or deleting anything.
+
+## 18. Later phases
 
 Don't build these now. Avoid choices that block them.
 
@@ -504,41 +834,54 @@ Don't build these now. Avoid choices that block them.
    - **Main risk:** a compromised server must not be able to control a user's computer. The helper offers no file or terminal access and refuses every permission request. That isn't enough on its own, because an agent may have built-in tools the protocol doesn't govern. So also run it with tools turned off, in an empty folder, and support only agents where a test proves a spoken "read my files" does nothing.
    - Check each agent's terms. [Anthropic's terms for Claude Code](https://code.claude.com/docs/en/legal-and-compliance) limit how other products may use a Claude subscription, so confirm what is allowed before supporting it.
    - Expect slower replies. Keep OpenRouter as the default.
-2. **More personas [Decided: later]:** software engineer, architect, then custom ones. Custom persona text is untrusted input. No impersonating real people.
-3. **Other ideas, not decided:** Hindi and Hinglish speech, WebRTC, system design interviews on the existing canvas, using past reports to choose the next questions.
+2. **More personas [Decided: later]:** other people to talk to, then custom ones. Custom persona text is untrusted input. No impersonating real people.
+3. **Other ideas, not decided:** Hindi and Hinglish speech, WebRTC, using past reports to choose the next questions.
 
-## 16. Risks
+## 19. Risks
 
 | Risk | What to do |
 |---|---|
 | Whisper and Kokoro compete for the same CPU, so speed falls as calls increase | Slice 0 measures it first. Cap calls, set thread counts per engine, prefer smaller models over a slow call. |
-| Whisper mishears technical words, so follow-ups go wrong | Bias toward terms from the job post and resume, tell the LLM the transcript may contain errors, let it ask for clarification. |
+| Whisper mishears technical words, so follow-ups go wrong | Bias toward terms from the job description and resume, tell the LLM the transcript may contain errors, let it ask for clarification. |
 | Whisper invents text during silence or noise | Transcribe only what the VAD marks as speech; drop low-confidence and repeated segments. |
 | The interviewer cuts people off | Longer waits for unfinished sentences, plus "Give me a moment". |
-| Questions feel generic | The plan step, the benchmark rubric, and owner review in slice 1 before more is built. |
+| Questions feel generic | The plan step, the checked problem banks, the benchmark rubric, and owner review of each new round. |
+| The interviewer misreads code or a diagram | Send structured text, not images; show the interviewer only the latest version; test with real boards. |
+| A good but unusual design is marked wrong | Accepted alternatives per question, rule findings become questions first, tests with unusual good designs. |
+| Untrusted code escapes the sandbox | Separate service and user, no socket or secrets, hostile-program tests before launch. |
+| Rich animation makes the call stutter | Audio first, `transform` and `opacity` only, profile on a mid-range laptop and phone. |
+| Users lose data when old features go | Hide first, offer a download, delete only with approval and a tested backup. |
+| Six rounds stretch the work too thin | Ship them one group at a time; a good hiring manager round beats six average ones. |
 | Model prices or availability change | Live list, price ceiling, backup model, daily budget. |
 | A home server or its connection goes down | Clear "interviews are offline" state. The rest of the site must keep working. |
 
-## 17. Open questions
+## 20. Open questions
 
 | # | Question | Default until answered |
 |---|---|---|
-| 1 | New hostname for voice, or a path on the API host? | Build with `VOICE_PUBLIC_URL`; ask before exposing it |
-| 2 | Which time zone resets the free day? | Ask in slice 4 |
-| 3 | What is the daily budget for free interviews? | $0.50 |
-| 4 | Should events go through Kafka? | No, Postgres behind an interface |
-| 5 | Should there be a 2-minute sample without sign-in? | No; offer a recorded sample call instead |
-| 6 | Are the engine room contents in section 10 right? | Build them as listed, basic version first |
-| 7 | Do free users get a shorter report? | Yes, as in section 7 |
-| 8 | Should interview results set `demonstrated_level`? | No |
-| 9 | How should Hinglish speech be supported? | English only at launch; decide after slice 0 |
+| 1 | Is 15 free minutes right for every round? DSA, LLD, HLD and machine coding normally take 45 to 90 minutes. | Keep 15 for all, labelled "short round": one DSA problem, one part of a design, or the first machine coding stage. Suggestion: raise rounds with a tool to 30 if the load test allows it. |
+| 2 | Should the keyword match inside the resume builder go too? | Yes, as part of job matching |
+| 3 | Can the Chrome extension be retired? | Yes, hidden with the tracker; its code is removed in slice 8 |
+| 4 | When may old workspace and tracker data be deleted? | Not until the owner approves |
+| 5 | Is the job description required? | No |
+| 6 | Which languages for DSA and machine coding? | JavaScript and TypeScript, then Python and Java for DSA. Machine coding problems are JavaScript only today |
+| 7 | Which companies go in the list? | The builder proposes about 30; the owner reviews them |
+| 8 | New hostname for voice, or a path on the API host? | Build with `VOICE_PUBLIC_URL`; ask before exposing it |
+| 9 | Which time zone resets the free day? | Ask in slice 5 |
+| 10 | What is the daily budget for free interviews? | $0.50 |
+| 11 | Should events go through Kafka? | No, Postgres behind an interface |
+| 12 | Should there be a 2-minute sample without sign-in? | No; offer a recorded sample call instead |
+| 13 | Are the engine room contents in section 11 right? | Build them as listed, basic version first |
+| 14 | Do free users get a shorter report? | Yes, as in section 8 |
+| 15 | How should Hinglish speech be supported? | English only at launch; decide after slice 0 |
+| 16 | Is Excalidraw with a Mermaid tab the right drawing tool? | Yes |
 
-## 18. How we'll know it works
+## 21. How we'll know it works
 
 Targets for the first month after launch **[Suggested]**. Take them from sessions and usage records; no new tracking tools.
 
 - At least 70% of started interviews reach 10 minutes or a normal end.
-- Median reply time within the section 5.7 target, measured on real calls.
+- Median reply time within the section 6.7 target, measured on real calls.
 - Under 3% of interviews fail because of our system.
 - At least 30% of users who finish one interview start another within 7 days.
 - Average platform LLM cost under $0.02 per free interview.
