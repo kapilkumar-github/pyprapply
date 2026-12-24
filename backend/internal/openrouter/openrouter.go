@@ -22,13 +22,14 @@ type Client struct {
 	key    string
 	models []string
 	http   *http.Client
+	url    string
 }
 
 func New(key string, models []string) *Client {
 	if len(models) == 0 {
 		models = DefaultModels
 	}
-	return &Client{key: key, models: models, http: &http.Client{Timeout: 100 * time.Second}}
+	return &Client{key: key, models: models, http: &http.Client{Timeout: 100 * time.Second}, url: chatURL}
 }
 
 // WithTimeout returns a client that waits up to d for a reply. Long generations (whole coding problems) need more than the default.
@@ -60,7 +61,7 @@ func (c *Client) ChatJSON(ctx context.Context, req Request, dst any) error {
 		payload["plugins"] = req.Plugins
 	}
 	body, _ := json.Marshal(payload)
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, chatURL, bytes.NewReader(body))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}

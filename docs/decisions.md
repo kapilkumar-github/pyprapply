@@ -37,6 +37,11 @@
   `@page` rule. Chrome only ever opens `APP_URL`, never a user-supplied URL. Max 3 renders at once,
   20 s timeout, 30 per 10 min per user (or per public address). The builder saves pending edits first.
   "Print" in the document menu still uses the browser print dialog with the same print stylesheet.
+- **D22 Interview voice measured on one CPU** (`docs/ai-interviewer.md`). sherpa-onnx (Go, cgo) runs Silero,
+  Whisper and Kokoro in one process and is the chosen runtime for now. Live models: Whisper `base.en` int8 and Kokoro
+  **fp32** (int8 is 2.6 times slower on this CPU). ffmpeg must run with `-probesize 32 -analyzeduration 0`, or every call
+  starts about a second late. Kokoro keeps the 1.7 s reply target out of reach (about 3.5 to 5 s on the test CPU), and two calls at
+  once already stutter, so `INTERVIEW_MAX_CALLS` is 1 until the text-to-speech question is settled.
 - **D21 Job tracker** (`docs/job-tracker.md`). Applying happens on the employer's site; Pypr only
   records the user's confirmation, never infers it from an opened link. Confirming copies the chosen
   resume (title + data, so template and design settings too) into an immutable snapshot in the same
