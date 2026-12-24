@@ -18,6 +18,8 @@ type session struct {
 	stt *sherpa.OfflineRecognizer
 	tts *sherpa.OfflineTts
 	vad *sherpa.VoiceActivityDetector
+	// sttMu and ttsMu are shared by calls that share one engine; each engine then serves one request at a time.
+	sttMu, ttsMu *sync.Mutex
 }
 
 // runLoad runs several simulated calls at once on this machine. Each call keeps Silero listening in real time, then
@@ -31,6 +33,9 @@ func runLoad(args []string) error {
 	threads := fs.Int("threads", 1, "threads for each engine in each call")
 	stt := fs.String("stt", "base.en:int8", "Whisper model as name:quant")
 	ttsVariant := fs.String("tts", "int8", "Kokoro variant")
+	fs.StringVar(&provider, "provider", "cpu", `"cpu" or "cuda"`)
+	fs.StringVar(&sttProvider, "stt-provider", "", `provider for Whisper only; default is --provider`)
+	share := fs.Bool("share", false, "all calls share one Whisper and one Kokoro, used one request at a time (needed on a GPU with little memory)")
 	fs.Parse(args)
 	if *models == "" {
 		return errors.New("--models is required")
@@ -54,13 +59,30 @@ func runLoad(args []string) error {
 
 	// One set of engines for each simultaneous call, as the voice service would have.
 	sessions := make([]session, maxCalls)
+	var sharedSTT *sherpa.OfflineRecognizer
+	var sharedTTS *sherpa.OfflineTts
+	sttMu, ttsMu := &sync.Mutex{}, &sync.Mutex{}
+	// Whisper on a different provider than Kokoro is not shared: each call gets its own CPU copy, and only Kokoro is shared.
+	shareSTT := *share && (sttProvider == "" || sttProvider == provider)
 	for i := range sessions {
 		var err error
-		if sessions[i].stt, err = loadSTT(*models, name, quant, *threads); err != nil {
+		if *share && i > 0 {
+			sessions[i].tts, sessions[i].ttsMu = sharedTTS, ttsMu
+			if shareSTT {
+				sessions[i].stt, sessions[i].sttMu = sharedSTT, sttMu
+			}
+		} else if sessions[i].tts, err = loadTTS(*models, *ttsVariant, *threads); err != nil {
 			return err
+		} else if *share {
+			sharedTTS, sessions[i].ttsMu = sessions[i].tts, ttsMu
 		}
-		if sessions[i].tts, err = loadTTS(*models, *ttsVariant, *threads); err != nil {
-			return err
+		if sessions[i].stt == nil {
+			if sessions[i].stt, err = loadSTT(*models, name, quant, *threads); err != nil {
+				return err
+			}
+			if shareSTT {
+				sharedSTT, sessions[i].sttMu = sessions[i].stt, sttMu
+			}
 		}
 		if sessions[i].vad, err = loadVAD(*models, 1); err != nil {
 			return err
@@ -124,8 +146,25 @@ func runLoad(args []string) error {
 				defer wg.Done()
 				for t := 0; t < *turns; t++ {
 					c := clips[(i*3+t)%len(clips)]
-					_, dSTT := transcribe(s.stt, c.pcm16k)
+					// Waiting for a shared engine counts: it is time the caller would wait too.
+					t0 := time.Now()
+					if s.sttMu != nil {
+						s.sttMu.Lock()
+					}
+					_, _ = transcribe(s.stt, c.pcm16k)
+					if s.sttMu != nil {
+						s.sttMu.Unlock()
+					}
+					dSTT := time.Since(t0)
+					t1 := time.Now()
+					if s.ttsMu != nil {
+						s.ttsMu.Lock()
+					}
 					reply, first, total := synth(s.tts, techSentences[(i+t+8)%len(techSentences)].text, 1)
+					if s.ttsMu != nil {
+						s.ttsMu.Unlock()
+					}
+					first += time.Since(t1) - total // queueing before the engine started
 					audioSec := float64(len(reply)) / float64(s.tts.SampleRate())
 					mu.Lock()
 					sttS.add(dSTT)

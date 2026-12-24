@@ -23,6 +23,12 @@ import (
 // Voices from Kokoro v0.19: af_bella, am_adam, bm_george. Three voices, so accuracy isn't tuned to one.
 var benchSpeakers = []int{1, 5, 9}
 
+// provider is the onnxruntime execution provider for Whisper and Kokoro: "cpu", or "cuda" with a CUDA build of the libraries.
+var provider = "cpu"
+
+// sttProvider overrides provider for Whisper only, so speech to text can stay on the CPU while Kokoro uses the GPU. Empty means the same as provider.
+var sttProvider string
+
 // loadSTT loads Whisper from models/sherpa-onnx-whisper-<name>. quant is "int8" or "" for full precision.
 func loadSTT(models, name, quant string, threads int) (*sherpa.OfflineRecognizer, error) {
 	dir := filepath.Join(models, "sherpa-onnx-whisper-"+name)
@@ -41,7 +47,7 @@ func loadSTT(models, name, quant string, threads int) (*sherpa.OfflineRecognizer
 			},
 			Tokens:     filepath.Join(dir, name+"-tokens.txt"),
 			NumThreads: threads,
-			Provider:   "cpu",
+			Provider:   firstNonEmpty(sttProvider, provider),
 		},
 		DecodingMethod: "greedy_search",
 	}
@@ -73,7 +79,7 @@ func loadTTS(models, variant string, threads int) (*sherpa.OfflineTts, error) {
 				LengthScale: 1.0,
 			},
 			NumThreads: threads,
-			Provider:   "cpu",
+			Provider:   provider,
 		},
 		MaxNumSentences: 1,
 	}
@@ -226,6 +232,7 @@ func runSpeech(args []string) error {
 	threads := fs.Int("threads", 2, "threads for each engine")
 	sttList := fs.String("stt", "base.en:int8,small.en:int8", "Whisper models as name:quant, quant is int8 or full")
 	ttsList := fs.String("tts", "int8,fp32", "Kokoro variants")
+	fs.StringVar(&provider, "provider", "cpu", `"cpu", or "cuda" (needs the CUDA build of the sherpa-onnx libraries on LD_LIBRARY_PATH)`)
 	count := fs.Int("sentences", len(techSentences), "use only the first N benchmark sentences")
 	fs.Parse(args)
 	if *models == "" {
@@ -358,4 +365,11 @@ func numCPU() int { return runtime.NumCPU() }
 // progress prints a line to stderr, so a long run shows it is alive while the tables go to stdout.
 func progress(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, time.Now().Format("15:04:05 ")+format+"\n", args...)
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
