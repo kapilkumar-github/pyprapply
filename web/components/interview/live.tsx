@@ -7,6 +7,7 @@ import { toast } from "sonner"
 import { CameraButton, CameraTile } from "@/components/interview/camera-tile"
 import { Captions } from "@/components/interview/captions"
 import { EngineRoom } from "@/components/interview/engine-room"
+import { CodeWorkspace } from "@/components/interview/code-workspace"
 import { ScratchCode } from "@/components/interview/scratch-code"
 import { Whiteboard } from "@/components/interview/whiteboard"
 import { Controls } from "@/components/interview/controls"
@@ -72,6 +73,7 @@ export function Live({
     if (state.suggested === t) call.dismissSuggestion()
   }
   const art = (name: string) => detail.artifacts.find((a) => a.tool === name)
+  const isCodeRound = detail.session.round === "dsa" || detail.session.round === "machine_coding"
 
   // Quiet notices at 5 minutes and 1 minute left.
   useEffect(() => {
@@ -167,10 +169,15 @@ export function Live({
         {(tool === "notes" || tool === "code" || tool === "board") && (
           <div className="flex min-h-0 flex-1 flex-col md:flex-row">
             <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 sm:p-6">
-              {detail.question && <QuestionCard title={detail.question.title} statement={detail.question.statement} />}
+              {detail.question && !isCodeRound && <QuestionCard title={detail.question.title} statement={detail.question.statement} />}
               <div className={tool === "notes" ? "min-h-0 flex-1" : "hidden"}>{opened.has("notes") && <Notes call={call} detail={detail} saved={state.saved.notes ?? 0} />}</div>
               <div className={tool === "code" ? "min-h-0 flex-1" : "hidden"}>
-                {opened.has("code") && <ScratchCode call={call} initial={(art("code")?.content as { language?: string; source?: string } | undefined) ?? null} startVersion={art("code")?.version ?? 0} />}
+                {opened.has("code") &&
+                  (isCodeRound ? (
+                    <CodeWorkspace id={detail.session.id} call={call} initial={(art("code")?.content as { language?: string; source?: string } | undefined) ?? null} startVersion={art("code")?.version ?? 0} live={state.status === "live"} />
+                  ) : (
+                    <ScratchCode call={call} initial={(art("code")?.content as { language?: string; source?: string } | undefined) ?? null} startVersion={art("code")?.version ?? 0} />
+                  ))}
               </div>
               <div className={tool === "board" ? "min-h-[28rem] flex-1" : "hidden"}>
                 {opened.has("board") && <Whiteboard call={call} initial={art("board")?.content ?? null} startVersion={art("board")?.version ?? 0} />}

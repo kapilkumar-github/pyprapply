@@ -232,6 +232,7 @@ function ReportBody({ report: raw }: { report: Report }) {
       </section>
 
       {report.board && <BoardReportView board={report.board} />}
+      {report.code && <CodeSection code={report.code} />}
 
       {report.short ? null : (
         <>
@@ -378,6 +379,33 @@ function Replay({ id }: { id: string }) {
           {events.isPending ? <Skeleton className="mt-2 h-32 w-full rounded-xl" /> : events.isError ? <p className="py-3 text-sm text-destructive">Couldn&apos;t load the timings.</p> : <EngineRoom events={events.data} live={false} />}
         </CollapsibleContent>
       </Collapsible>
+    </section>
+  )
+}
+
+/** Counted by the server from its own judge and the hints the interviewer gave, never by a model. */
+function CodeSection({ code }: { code: NonNullable<Report["code"]> }) {
+  const rows: [string, string][] = [
+    ["Runs and submits", `${code.runs} runs, ${code.submits} submits`],
+    code.submits > 0 ? ["Best submit", `${code.bestPassed} of ${code.total} tests`] : ["Best submit", "You didn't submit"],
+    ...(code.stages ? ([["Stages cleared", `${code.stagesCleared ?? 0} of ${code.stages}`]] as [string, string][]) : []),
+    ["Hints from the interviewer", String(code.hints)],
+    ["Solved", code.solved ? "Yes" : "Not fully"],
+  ]
+  return (
+    <section className="space-y-2" aria-labelledby="code-h">
+      <h2 id="code-h" className="text-sm font-semibold">
+        Your code
+      </h2>
+      <dl className="divide-y rounded-xl border bg-card shadow-xs">
+        {rows.map(([k, v]) => (
+          <div key={k} className="flex items-center justify-between gap-4 px-4 py-2.5 text-sm">
+            <dt className="text-muted-foreground">{k}</dt>
+            <dd className="font-medium tabular-nums">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="text-xs text-muted-foreground">Counted from the tests the server ran, not estimated.</p>
     </section>
   )
 }

@@ -57,6 +57,7 @@ export type Point = { text: string; quote: string; atMs: number }
 export type Finding = { rule: string; kind: "ask" | "missing" | "risky" | "error"; component?: string; elementIds?: string[]; text: string; prompt: string; number: number }
 export type DesignNote = { kind: "works" | "missing" | "risky" | "error"; component?: string; text: string; elementIds?: string[]; number: number }
 export type BoardReport = { scene: { elements: unknown[] }; findings: Finding[]; notes: DesignNote[]; text: string }
+export type CodeSummary = { runs: number; submits: number; bestPassed: number; total: number; solved: boolean; stages?: number; stagesCleared?: number; hints: number }
 export type Report = {
   summary: string
   scores: Score[]
@@ -76,6 +77,7 @@ export type Report = {
   }
   coverage: { part: string; minutes: number; reached: boolean }[]
   board?: BoardReport
+  code?: CodeSummary
   short: boolean
   assessed: boolean
   notice: string
@@ -218,3 +220,56 @@ export function useInterviewEvents(id: string, enabled: boolean) {
       (await api<{ seq: number; atMs: number; kind: string; data: Record<string, unknown> | null }[]>(`/interviews/${encodeURIComponent(id)}/events`)).map((e) => ({ at: e.atMs, kind: e.kind, data: e.data })),
   })
 }
+
+export type CodeExample = { input: string; expected: string }
+export type Stage = { n: number; title: string; requirements: string }
+export type CodeRun = { id: number; atMs: number; language: string; stage: number; passed: number; total: number; submitted: boolean; summary: string }
+export type CodeInfo = {
+  kind: "dsa" | "machine"
+  title: string
+  statement: string
+  difficulty: string
+  online: boolean
+  languages: string[]
+  starters: Record<string, string>
+  examples?: CodeExample[]
+  hiddenCount?: number
+  stages?: Stage[]
+  totalStages?: number
+  cleared?: number
+  files?: Record<string, string>
+  runs: CodeRun[]
+}
+export type TestView = {
+  name: string
+  hidden: boolean
+  verdict: "accepted" | "wrong_answer" | "runtime_error" | "time_limit" | "compile_error" | string
+  timeMs: number
+  input?: string
+  expected?: string
+  output?: string
+  error?: string
+  stage?: number
+}
+export type RunResult = { tests: TestView[]; passed: number; total: number; fatal?: string; cleared?: boolean; stage?: number; run: CodeRun }
+
+/** The code tool's problem: statement, examples from the visible tests, starter code and past runs. Hidden tests are never in it. */
+export function useCodeInfo(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["interviews", id, "code"] as const,
+    enabled,
+    queryFn: () => api<CodeInfo>(`/interviews/${encodeURIComponent(id)}/code`),
+    retry: (count, err) => !(err instanceof ApiError && err.status === 404) && count < 2,
+  })
+}
+
+export function useRunCode(id: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { language?: string; source: string; submit: boolean; stage?: number }) => api<RunResult>(`/interviews/${encodeURIComponent(id)}/runs`, "POST", input),
+    // A cleared stage opens the next one.
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["interviews", id, "code"] }),
+  })
+}
+
+export const languageLabel = (l: string) => ({ python: "Python", nodejs: "JavaScript", typescript: "TypeScript", cpp: "C++", go: "Go", java: "Java" })[l] ?? l
