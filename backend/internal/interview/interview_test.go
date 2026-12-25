@@ -116,8 +116,11 @@ func TestRounds(t *testing.T) {
 			t.Errorf("hr parts for %d minutes add up to %d", l, sum)
 		}
 	}
-	if dsa, _ := Lookup("dsa"); dsa.Implemented() {
-		t.Error("dsa must not be open yet")
+	if !(Config{Rounds: []string{"dsa"}}).roundOn("hr") && (Config{Rounds: []string{"dsa"}, CodeRounds: false}).roundOn("dsa") {
+		t.Error("a code round needs the code runner")
+	}
+	if !(Config{Rounds: []string{"dsa", "machine_coding"}, CodeRounds: true}).roundOn("dsa") || !(Config{Rounds: []string{"machine_coding"}, CodeRounds: true}).roundOn("machine_coding") {
+		t.Error("a code round opens when it is built, listed and a runner exists")
 	}
 	if len(All()) != 7 {
 		t.Errorf("want 7 rounds, got %d", len(All()))
@@ -147,7 +150,7 @@ func TestEveryBuiltRoundHasPartsThatAddUpAndAreasToScore(t *testing.T) {
 			}
 		}
 	}
-	if built != 5 { // hr, hiring manager, hld, lld, ai engineer
+	if built != 7 {
 		t.Errorf("%d rounds are built", built)
 	}
 }
@@ -203,7 +206,7 @@ func TestConfigGate(t *testing.T) {
 	if !c.roundOn("hiring_manager") || c.roundOn("dsa") || c.roundOn("nope") {
 		t.Error("only the implemented default round is on")
 	}
-	if !(Config{Rounds: []string{"hiring_manager", "hr", "dsa"}}).roundOn("hr") || (Config{Rounds: []string{"hiring_manager", "dsa"}}).roundOn("dsa") || (Config{}).roundOn("hr") {
-		t.Error("a round opens only when it is built and listed")
+	if !(Config{Rounds: []string{"hiring_manager", "hr"}}).roundOn("hr") || (Config{Rounds: []string{"hiring_manager", "dsa"}}).roundOn("dsa") || (Config{}).roundOn("hr") {
+		t.Error("a round opens only when it is built, listed and, for code, a runner exists")
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"pypr/backend/internal/auth"
 	"pypr/backend/internal/credits"
 	"pypr/backend/internal/httpx"
+	"pypr/backend/internal/runner"
 )
 
 // Config switches the feature on and says who may use it.
@@ -24,6 +25,8 @@ type Config struct {
 	Rounds []string
 	// AllowEmails limits the feature to these accounts while it is being built. Empty means every verified user.
 	AllowEmails []string
+	// CodeRounds opens DSA and machine coding. They need the code runner service, so they stay shut without it.
+	CodeRounds bool
 	// PriceIn and PriceOut are the price ceiling, USD per million tokens, used to hold the worst case against the daily budget.
 	PriceIn, PriceOut float64
 	// VoiceURL is where the browser opens the live call (a wss:// address), given back with a ticket.
@@ -33,6 +36,9 @@ type Config struct {
 func (c Config) roundOn(key string) bool {
 	r, ok := Lookup(key)
 	if !ok || !r.Implemented() {
+		return false
+	}
+	if (key == "dsa" || key == "machine_coding") && !c.CodeRounds {
 		return false
 	}
 	if len(c.Rounds) == 0 {
@@ -51,14 +57,22 @@ type Handler struct {
 	planner Planner
 	log     *slog.Logger
 	create  *httpx.Limiter
+	runs    *httpx.Limiter
+	runner  runner.Runner
 	jobs    sync.WaitGroup // background plans, waited for by tests
+}
+
+// WithRunner gives the handler the code runner. Without one, code rounds are shut and runs answer "offline".
+func (h *Handler) WithRunner(r runner.Runner) *Handler {
+	h.runner = r
+	return h
 }
 
 func NewHandler(store *Store, log *slog.Logger, cfg Config, planner Planner) *Handler {
 	if planner == nil {
 		planner = Fallback{}
 	}
-	return &Handler{store: store, cfg: cfg, planner: planner, log: log, create: httpx.NewLimiter(20, time.Hour)}
+	return &Handler{store: store, cfg: cfg, planner: planner, log: log, create: httpx.NewLimiter(20, time.Hour), runs: httpx.NewLimiter(60, 10*time.Minute)}
 }
 
 // Register adds the routes. Everything answers 404 when the feature is off or the account isn't allowed, so the API doesn't reveal it.
@@ -72,6 +86,8 @@ func (h *Handler) Register(mux *http.ServeMux, requireUser, requireVerified func
 	read("GET /api/interviews/{id}", h.get)
 	write("DELETE /api/interviews/{id}", h.delete)
 	write("POST /api/interviews/{id}/ticket", h.ticket)
+	read("GET /api/interviews/{id}/code", h.codeView)
+	write("POST /api/interviews/{id}/runs", h.codeRun)
 	write("POST /api/interviews/{id}/report", h.retryReport)
 	read("GET /api/interviews/{id}/events", h.events)
 }
@@ -202,7 +218,17 @@ func (h *Handler) createSession(w http.ResponseWriter, r *http.Request) {
 	}
 	resumeCtx := ResumeContext(data)
 	ref := ""
-	if _, ok := PickQuestion(in.Round, nil, ""); ok {
+	if in.Round == "dsa" || in.Round == "machine_coding" {
+		var perr error
+		if ref, perr = h.store.PickCodeProblem(r.Context(), user.ID, in.Round, level, in.Minutes, fmt.Sprintf("%s:%d", user.ID, time.Now().UnixNano())); perr != nil {
+			h.fail(w, perr)
+			return
+		}
+		if ref == "" {
+			httpx.WriteValidation(w, map[string]string{"round": "This round has no problems ready yet."})
+			return
+		}
+	} else if _, ok := PickQuestion(in.Round, nil, ""); ok {
 		seen, err := h.store.SeenQuestions(r.Context(), user.ID, in.Round)
 		if err != nil {
 			h.fail(w, err)
@@ -266,7 +292,12 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var question *PublicQuestion
-	if q, ok := QuestionByRef(sess.Round, sess.ProblemRef); ok && sess.ProblemRef != "" {
+	if CodeKind(sess.ProblemRef) != "" {
+		if cp, err := h.store.LoadCode(r.Context(), sess.ProblemRef); err == nil {
+			p := cp.QuestionFor(sess.ProblemRef).Public()
+			question = &p
+		}
+	} else if q, ok := QuestionByRef(sess.Round, sess.ProblemRef); ok && sess.ProblemRef != "" {
 		p := q.Public()
 		question = &p
 	}

@@ -17,6 +17,7 @@ type CallStore interface {
 	SaveUsed(ctx context.Context, userID, id string, seconds int) error
 	EndCall(ctx context.Context, userID, id string, seconds int, reason string) error
 	AddUsage(ctx context.Context, userID, id, purpose, model string, promptTokens, completionTokens int, costUSD float64, durationMS int) error
+	Runs(ctx context.Context, userID, id string) ([]interview.Run, error)
 }
 
 // persistFor binds a store to one user and one interview, so a call can only write to its own.
@@ -42,4 +43,7 @@ func (p persistFor) EndCall(ctx context.Context, sec int, reason string) error {
 }
 func (p persistFor) AddUsage(ctx context.Context, model string, pt, ct int, cost float64, ms int) error {
 	return p.s.AddUsage(ctx, p.user, p.id, "reply", model, pt, ct, cost, ms)
+}
+func (p persistFor) Runs(ctx context.Context) ([]interview.Run, error) {
+	return p.s.Runs(ctx, p.user, p.id)
 }

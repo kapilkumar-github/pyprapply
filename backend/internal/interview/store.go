@@ -255,7 +255,13 @@ func (s *Store) LoadCall(ctx context.Context, userID, id string) (Call, error) {
 	if err := json.Unmarshal(plan, &c.Plan); err != nil {
 		return c, err
 	}
-	if c.ProblemRef != "" {
+	if CodeKind(c.ProblemRef) != "" {
+		cp, err := s.LoadCode(ctx, c.ProblemRef)
+		if err != nil {
+			return c, err
+		}
+		c.Question = cp.QuestionFor(c.ProblemRef)
+	} else if c.ProblemRef != "" {
 		c.Question, _ = QuestionByRef(c.Round, c.ProblemRef)
 	}
 	return c, nil

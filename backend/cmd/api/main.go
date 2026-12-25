@@ -101,6 +101,9 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	var codeRunner runner.Runner // nil keeps the server-side languages off
+	if cfg.CodeRunner == "remote" {
+		codeRunner = runner.NewRemote(cfg.RunnerURL, cfg.RunnerToken)
+	}
 	if cfg.CodeRunner == "docker" {
 		d := runner.NewDocker(cfg.CodeRunnerImage)
 		if err := d.Ensure(ctx); err != nil {
@@ -111,7 +114,7 @@ func run(log *slog.Logger) error {
 
 	interviewStore := &interview.Store{DB: pool, Ledger: &credits.Ledger{DB: pool, Cfg: credits.Config{FreeMonthly: cfg.CreditsFreeMonthly, DailyMax: cfg.CreditsDailyMax, PerMinute: cfg.CreditsPerMinute, MinStart: 3}},
 		Budget: &credits.Budget{DB: pool, Cap: cfg.InterviewDailyBudget}}
-	interviewCfg := interview.Config{Enabled: cfg.InterviewEnabled, Rounds: cfg.InterviewRounds, AllowEmails: cfg.InterviewAllowEmails, VoiceURL: cfg.VoicePublicURL,
+	interviewCfg := interview.Config{Enabled: cfg.InterviewEnabled, Rounds: cfg.InterviewRounds, AllowEmails: cfg.InterviewAllowEmails, VoiceURL: cfg.VoicePublicURL, CodeRounds: codeRunner != nil,
 		PriceIn: cfg.InterviewMaxPriceIn, PriceOut: cfg.InterviewMaxPriceOut}
 	var interviewPlanner interview.Planner = interview.Fallback{}
 	if cfg.InterviewOpenRouterKey != "" {

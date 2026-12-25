@@ -25,6 +25,9 @@ type Config struct {
 	// CodeRunner runs learners' Node.js and TypeScript in Docker: "docker" or "none" (off).
 	CodeRunner      string
 	CodeRunnerImage string
+	// RunnerURL and RunnerToken are for CODE_RUNNER=remote: the code runner service (cmd/runner), which holds nothing but the token.
+	RunnerURL   string
+	RunnerToken string
 	// AdminCode gates /api/admin/stats. Empty disables the endpoint.
 	AdminCode string
 	// Interview settings (docs/ai-interviewer-prd.md section 14). The feature is off unless InterviewEnabled is true.
@@ -79,8 +82,12 @@ func Load() (Config, error) {
 	c.AdminCode = os.Getenv("ADMIN_CODE")
 	c.CodeRunner = envOr("CODE_RUNNER", "none")
 	c.CodeRunnerImage = os.Getenv("CODE_RUNNER_IMAGE")
-	if c.CodeRunner != "docker" && c.CodeRunner != "none" {
-		return c, errors.New("CODE_RUNNER must be docker or none")
+	c.RunnerURL, c.RunnerToken = os.Getenv("RUNNER_URL"), os.Getenv("RUNNER_TOKEN")
+	if c.CodeRunner != "docker" && c.CodeRunner != "none" && c.CodeRunner != "remote" {
+		return c, errors.New("CODE_RUNNER must be docker, remote or none")
+	}
+	if c.CodeRunner == "remote" && (c.RunnerURL == "" || c.RunnerToken == "") {
+		return c, errors.New("CODE_RUNNER=remote needs RUNNER_URL and RUNNER_TOKEN")
 	}
 	for _, id := range strings.Split(os.Getenv("EXTENSION_IDS"), ",") {
 		if id = strings.TrimSpace(id); id != "" {

@@ -44,7 +44,7 @@ func New(log *slog.Logger, db *pgxpool.Pool, authSvc *auth.Service, renderer pdf
 	design.NewHandler(db, log, designAI).Register(mux, authHandler.RequireUser, authHandler.RequireVerified)
 	tracker.NewHandler(db, log, tracker.NewFetcher(nil)).Register(mux, authHandler.RequireUser, authHandler.RequireVerified)
 	mcq.NewHandler(db, log, tutor).Register(mux, authHandler.RequireUser, authHandler.RequireVerified)
-	interview.NewHandler(interviewStore, log, interviewCfg, interviewPlanner).Register(mux, authHandler.RequireUser, authHandler.RequireVerified)
+	interview.NewHandler(interviewStore, log, interviewCfg, interviewPlanner).WithRunner(codeRunner).Register(mux, authHandler.RequireUser, authHandler.RequireVerified)
 	registerFeatures(mux, db, log, features, authHandler.RequireUser)
 	admin.NewHandler(db, log, adminCode).Register(mux)
 

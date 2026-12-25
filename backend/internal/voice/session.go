@@ -33,6 +33,8 @@ type Persist interface {
 	AppendEvents(ctx context.Context, e []interview.Event) error
 	SaveUsed(ctx context.Context, seconds int) error
 	AddUsage(ctx context.Context, model string, promptTokens, completionTokens int, costUSD float64, durationMS int) error
+	// Runs are the code runs the API recorded, from its own judge. The browser can't write them.
+	Runs(ctx context.Context) ([]interview.Run, error)
 	EndCall(ctx context.Context, seconds int, reason string) error
 }
 
@@ -55,6 +57,7 @@ type Timing struct {
 	Tick, SaveEvery      time.Duration
 	ClosingGrace         time.Duration // longest the closing line may take
 	ToolQuiet            time.Duration // a pause in typing or drawing shorter than this isn't the end of an answer
+	RunPoll              time.Duration // how often to look for new code runs
 	Nudge, NudgeGap      time.Duration // quiet for this long gets one gentle prompt; at least this long before the next
 	LimitGrace           time.Duration // longest a reply that is being spoken may run past the time limit
 }
@@ -62,7 +65,7 @@ type Timing struct {
 func DefaultTiming() Timing {
 	return Timing{EndWait: DefaultEndWait, EndWaitLong: DefaultEndWaitLong, BargeIn: 250 * time.Millisecond, BargeThreshold: 0.03,
 		Hold: 60 * time.Second, Tick: time.Second, SaveEvery: 15 * time.Second, ClosingGrace: 20 * time.Second, LimitGrace: 8 * time.Second,
-		ToolQuiet: 4 * time.Second, Nudge: 90 * time.Second, NudgeGap: 2 * time.Minute}
+		RunPoll: 2 * time.Second, ToolQuiet: 4 * time.Second, Nudge: 90 * time.Second, NudgeGap: 2 * time.Minute}
 }
 
 type phase int
@@ -138,6 +141,9 @@ type Session struct {
 	lastNudge time.Time
 	lastEdit  time.Time
 	nudgeNext bool
+	runsCh    chan []interview.Run
+	seenRuns  int
+	runNext   bool
 	useMu     sync.Mutex
 	tokensIn  int // language model tokens used so far in this interview (PRD section 9.2 caps them)
 	tokensOut int
@@ -166,7 +172,7 @@ func NewSession(call interview.Call, in <-chan Inbound, out Sender, d Deps, t Ti
 		segs:    make(chan segJob, 16),
 		results: make(chan sttResult, 16),
 		replies: make(chan replyResult, 4), speakNow: make(chan int, 4),
-		works: map[string]*workState{}, notices: map[string]bool{}, persistQ: make(chan func(context.Context), 512)}
+		works: map[string]*workState{}, runsCh: make(chan []interview.Run, 4), notices: map[string]bool{}, persistQ: make(chan func(context.Context), 512)}
 }
 
 // tokenCaps are the hidden limits for this interview: per minute of its length (PRD section 9.2).
@@ -235,6 +241,8 @@ loop:
 			}
 		case r := <-s.results:
 			s.transcribed(ctx, r)
+		case runs := <-s.runsCh:
+			s.onRuns(ctx, runs)
 		case t := <-s.speakNow:
 			if t == s.replyTurn && s.phase == thinking {
 				s.setPhase(speaking)
@@ -278,6 +286,32 @@ func (s *Session) startWorkers(ctx context.Context) {
 			}
 		}
 	}()
+	if s.call.Round == "dsa" || s.call.Round == "machine_coding" {
+		go func() { // watches for code the person ran: what the interviewer is told comes from the API's judge, never from the browser
+			poll := s.t.RunPoll
+			if poll <= 0 {
+				poll = 2 * time.Second
+			}
+			t := time.NewTicker(poll)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+					qctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+					runs, err := s.d.Persist.Runs(qctx)
+					cancel()
+					if err == nil {
+						select {
+						case s.runsCh <- runs:
+						default:
+						}
+					}
+				}
+			}
+		}()
+	}
 	s.persistW.Add(1)
 	go func() { // stores in the background; the audio path never waits for the database
 		defer s.persistW.Done()
@@ -463,6 +497,30 @@ func (s *Session) onArtifact(f *Frame) {
 	s.armEnd() // working at the tool is not the end of an answer
 }
 
+// onRuns takes the newest runs. A new one is shown to the interviewer with the next reply, and if the candidate isn't in the middle of saying
+// something, the interviewer says a word about it now (PRD section 5.4).
+func (s *Session) onRuns(ctx context.Context, runs []interview.Run) {
+	if len(runs) <= s.seenRuns {
+		return
+	}
+	s.seenRuns = len(runs)
+	last := runs[len(runs)-1]
+	best := interview.Summarize(runs, 0, 0)
+	text := last.Summary + fmt.Sprintf("\nIn all: %d run(s), %d submit(s).", best.Runs, best.Submits)
+	version := len(runs)
+	prev := s.works["tests"]
+	s.works["tests"] = &workState{version: version, text: text}
+	if prev != nil {
+		s.works["tests"].sent = prev.sent
+	}
+	s.event("code_run", map[string]any{"passed": last.Passed, "total": last.Total, "submitted": last.Submitted, "stage": last.Stage})
+	s.lastHeard = time.Now()
+	if s.phase == listening && len(s.answer) == 0 && s.pending == 0 && !s.vad.IsSpeech() && !s.muted && s.remaining() > time.Minute {
+		s.runNext = true
+		s.startReply(ctx, false)
+	}
+}
+
 // numbered is code as the interviewer reads it: the language, then each line with its number, cut at 12 KB.
 func numbered(lang, src string) string {
 	var b strings.Builder
@@ -481,7 +539,7 @@ func numbered(lang, src string) string {
 func (s *Session) workBlock() string {
 	var items []Work
 	changed := map[string]bool{}
-	for _, tool := range []string{"board", "code", "notes"} {
+	for _, tool := range []string{"board", "code", "tests", "notes"} {
 		if w := s.works[tool]; w != nil {
 			items = append(items, Work{Tool: tool, Version: w.version, Text: w.text, Findings: w.findings})
 			changed[tool] = w.version > w.sent
@@ -625,6 +683,10 @@ func (s *Session) startReply(ctx context.Context, opening bool) {
 		system += NudgeLine
 		s.nudgeNext = false
 	}
+	if s.runNext {
+		system += RunLine
+		s.runNext = false
+	}
 	in := TurnInput{System: system, History: append([]Msg(nil), s.history...), Opening: opening}
 	go s.runReply(rctx, turn, in, opening)
 }
@@ -643,9 +705,12 @@ func (s *Session) runReply(ctx context.Context, turn int, in TurnInput, opening 
 				continue
 			}
 			// A tool suggestion is a hint to the screen, never speech. The person switches tools; the interviewer never does.
-			p, tool := StripMarkers(p)
+			p, tool, hint := StripMarkers(p)
 			if tool != "" {
 				_ = s.send(Frame{Type: MsgSuggestTool, Name: tool})
+			}
+			if hint {
+				s.event("hint", nil) // counted for the report
 			}
 			if p == "" {
 				continue

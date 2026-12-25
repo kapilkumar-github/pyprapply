@@ -102,6 +102,35 @@ var rounds = map[string]Round{
 		Summary: "One problem: approach, code, complexity and edge cases.",
 		Opens:   "code", Lengths: []int{30, 45, 60}, Recommended: 45,
 		Areas: []string{"Problem understanding", "Approach", "Complexity", "Correctness", "Communication"},
+		Style: "You are a senior engineer running a coding interview. You care about understanding the problem, an approach before code, its cost, correct code, edge cases and testing. The candidate writes code in the code tool and can run it; you will be told how their tests went.",
+		Parts: map[int][]Part{
+			30: {
+				{"Introduction", 2, "Greet briefly and state the problem."},
+				{"Understanding", 4, "Let them restate it and ask questions about inputs, limits and edge cases."},
+				{"Approach", 6, "Have them describe an approach and its cost before writing code."},
+				{"Code", 13, "Have them write and run the solution in the code tool. Watch the test results."},
+				{"Testing and complexity", 3, "Ask for edge cases and the final time and space cost."},
+				{"Close", 2, "Thank them and end."},
+			},
+			45: {
+				{"Introduction", 2, "Greet briefly and state the problem."},
+				{"Understanding", 5, "Let them restate it and ask questions about inputs, limits and edge cases."},
+				{"Approach", 8, "Have them describe an approach and its cost before writing code."},
+				{"Code", 17, "Have them write and run the solution in the code tool. Watch the test results."},
+				{"Testing and complexity", 5, "Ask for edge cases and the final time and space cost."},
+				{"Follow-up", 6, "Ask one follow-up: a larger input, a changed constraint, or a better cost."},
+				{"Close", 2, "Thank them and end."},
+			},
+			60: {
+				{"Introduction", 2, "Greet briefly and state the problem."},
+				{"Understanding", 5, "Let them restate it and ask questions about inputs, limits and edge cases."},
+				{"Approach", 10, "Have them describe an approach and its cost before writing code."},
+				{"Code", 20, "Have them write and run the solution in the code tool. Watch the test results."},
+				{"Testing and complexity", 7, "Ask for edge cases and the final time and space cost."},
+				{"Follow-ups", 14, "Ask two or three follow-ups: larger input, a changed constraint, a better cost, a related variant."},
+				{"Close", 2, "Thank them and end."},
+			},
+		},
 	},
 	"lld": {
 		Key: "lld", Name: "Low-level design", Interviewer: "A senior engineer",
@@ -197,6 +226,23 @@ var rounds = map[string]Round{
 		Summary: "Working code in stages, with tests and changing requirements.",
 		Opens:   "code", Lengths: []int{30, 45}, Recommended: 30,
 		Areas: []string{"Working code", "Readability", "Tests", "Handling changes", "Communication"},
+		Style: "You are a senior engineer running a machine coding interview. You care about working, readable code built in stages, tests, and how the design copes with a changed requirement. The candidate writes code in the code tool and can run it stage by stage; you will be told how their tests went.",
+		Parts: map[int][]Part{
+			30: {
+				{"Introduction", 2, "Greet briefly and state the problem and how stages work."},
+				{"Design in a few minutes", 4, "Ask for a short plan: the pieces they will write and in what order."},
+				{"Stage 1 and 2", 18, "Let them build in the code tool, run tests, and fix. Introduce the next stage aloud only when told the stage before it is cleared."},
+				{"Review", 4, "Ask what they would test next and what they would change with more time."},
+				{"Close", 2, "Thank them and end."},
+			},
+			45: {
+				{"Introduction", 2, "Greet briefly and state the problem and how stages work."},
+				{"Design in a few minutes", 4, "Ask for a short plan: the pieces they will write and in what order."},
+				{"Stages in order", 27, "Let them build in the code tool, run tests, and fix. Introduce each next stage aloud only when told the stage before it is cleared, then add a changed requirement."},
+				{"Review", 8, "Ask what they would test next, what they would change with more time, and how the design copes with another requirement."},
+				{"Close", 4, "Thank them and end."},
+			},
+		},
 	},
 }
 

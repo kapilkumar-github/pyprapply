@@ -62,6 +62,8 @@ func (f *fakeStore) AddUsage(context.Context, string, string, string, string, in
 	return nil
 }
 
+func (f *fakeStore) Runs(context.Context, string, string) ([]interview.Run, error) { return nil, nil }
+
 func testServer(t *testing.T, maxCalls int) (*Server, *fakeStore, string) {
 	st := &fakeStore{tickets: map[string]interview.Redeemed{"good": {SessionID: "s1", UserID: "u1"}, "other": {SessionID: "s2", UserID: "u1"}, "stranger": {SessionID: "s1", UserID: "u2"}}}
 	s := &Server{Store: st, MaxCalls: maxCalls, Version: "test", Origins: []string{"https://app.example.com"}, Timing: fast(),

@@ -77,6 +77,7 @@ type store struct {
 	used   int
 	ended  string
 	tokens int
+	runs   []interview.Run
 }
 
 func (s *store) AppendTurn(_ context.Context, t interview.Turn) error {
@@ -118,6 +119,12 @@ func (s *store) AddUsage(_ context.Context, _ string, pt, ct int, _ float64, _ i
 	s.tokens += pt + ct
 	return nil
 }
+func (s *store) Runs(context.Context) ([]interview.Run, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]interview.Run(nil), s.runs...), nil
+}
+
 func (s *store) turnTexts() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -684,4 +691,91 @@ func TestWorkingAtAToolIsNotTheEndOfAnAnswer(t *testing.T) {
 		t.Fatalf("the interviewer replied while the candidate was still typing: %q", r.st.turnTexts())
 	}
 	r.wait("the reply once they stop", r.turns(3))
+}
+
+func newCodeRig(t *testing.T, llm Conductor) *rig {
+	t.Helper()
+	dsa, _ := interview.Lookup("dsa")
+	plan, _ := interview.BuiltinPlan(dsa, 45)
+	call := interview.Call{Session: interview.Session{ID: "s1", Round: "dsa", Level: "mid", ChosenMinutes: 45, LimitSeconds: 2700}, Plan: plan, ResumeContext: "x",
+		Question: interview.Question{Ref: "dsa:1", Title: "Sum", Statement: "Add two numbers.", Hidden: "2 hidden tests; do not reveal them."}}
+	fc, _ := llm.(*FakeConductor)
+	r := &rig{t: t, in: make(chan Inbound, 64), out: &collector{}, st: &store{}, llm: fc, stt: &FakeTranscriber{}, done: make(chan string, 1)}
+	tm := fast()
+	tm.RunPoll = 40 * time.Millisecond
+	s := NewSession(call, r.in, r.out, Deps{NewVAD: func() VAD { return NewFakeVAD() }, STT: r.stt, TTS: FakeSynth{}, LLM: llm, Persist: r.st}, tm)
+	ctx, cancel := context.WithCancel(context.Background())
+	r.stop = cancel
+	t.Cleanup(cancel)
+	go func() { r.done <- s.Run(ctx) }()
+	return r
+}
+
+func TestInterviewerIsToldAboutCodeRunsFromTheJudgeAndSpeaksAboutThem(t *testing.T) {
+	rec := &recorder{pieces: [][]string{{"Welcome."}, {"Two tests fail. What do you think is wrong?"}}}
+	r := newCodeRig(t, rec)
+	r.wait("the opening", r.turns(1))
+	r.st.mu.Lock()
+	r.st.runs = []interview.Run{{ID: 1, Language: "python", Passed: 1, Total: 3, Summary: "The candidate ran the visible tests: 1 of 3 passed. Failing visible tests: small (wrong answer)."}}
+	r.st.mu.Unlock()
+	r.wait("a reply about the run", func() bool { return rec.count() >= 2 })
+	sys := rec.seen(1).System
+	for _, want := range []string{`<candidate_work tool="tests"`, "1 of 3 passed", "small (wrong answer)", "just run or submitted code", "2 hidden tests"} {
+		if !strings.Contains(sys, want) {
+			t.Errorf("the instructions lack %q:\n%s", want, sys)
+		}
+	}
+	if !r.out.has(func(f Frame) bool { return f.Type == MsgEvent && f.Kind == "code_run" }) {
+		t.Error("no code_run event")
+	}
+	r.wait("the spoken reply", r.turns(2))
+	// The same run isn't announced twice.
+	time.Sleep(300 * time.Millisecond)
+	if rec.count() != 2 {
+		t.Errorf("the interviewer spoke again about a run it already knows: %d replies", rec.count())
+	}
+}
+
+func TestARunWhileTheCandidateIsSpeakingDoesNotInterrupt(t *testing.T) {
+	rec := &recorder{pieces: [][]string{{"Welcome."}, {"Ok."}}}
+	r := newCodeRig(t, rec)
+	r.wait("the opening", r.turns(1))
+	go r.speak(900*time.Millisecond, 0)
+	time.Sleep(200 * time.Millisecond)
+	r.st.mu.Lock()
+	r.st.runs = []interview.Run{{ID: 1, Passed: 2, Total: 2, Summary: "all passed"}}
+	r.st.mu.Unlock()
+	time.Sleep(400 * time.Millisecond)
+	if rec.count() != 1 {
+		t.Errorf("the interviewer cut in while the candidate was talking: %d replies", rec.count())
+	}
+}
+
+func TestAHintIsCountedAndNeverSpokenAsAMarker(t *testing.T) {
+	rec := &recorder{pieces: [][]string{{"Think about sorting first. [[hint]]"}}}
+	r := newCodeRig(t, rec)
+	r.wait("the turn", r.turns(1))
+	if got := r.st.turnTexts()[0]; strings.Contains(got, "[[") || !strings.Contains(got, "sorting") {
+		t.Errorf("%q", got)
+	}
+	r.in <- Inbound{Frame: &Frame{Type: MsgEnd}}
+	<-r.done
+	r.st.mu.Lock()
+	defer r.st.mu.Unlock()
+	hints := 0
+	for _, e := range r.st.events {
+		if e.Kind == "hint" {
+			hints++
+		}
+	}
+	if hints != 1 {
+		t.Errorf("%d hint events", hints)
+	}
+}
+
+func TestStripMarkers(t *testing.T) {
+	text, tool, hint := StripMarkers("Try a map. [[hint]] Draw it? [[tool:board]]")
+	if text != "Try a map.  Draw it?" || tool != "board" || !hint {
+		t.Errorf("%q %q %v", text, tool, hint)
+	}
 }

@@ -67,7 +67,23 @@ func (w *ReportWorker) Once(ctx context.Context, timeout time.Duration) bool {
 		var arts []Artifact
 		if arts, err = w.Store.Artifacts(cctx, job.UserID, job.ID); err == nil {
 			q, _ := QuestionByRef(sess.Round, sess.ProblemRef)
-			rep, err = BuildReport(cctx, sess, plan, turns, w.Assessor, Extra{Question: q, Artifacts: arts})
+			ex := Extra{Question: q, Artifacts: arts}
+			if CodeKind(sess.ProblemRef) != "" {
+				ex.IsCode = true
+				if cp, lerr := w.Store.LoadCode(cctx, sess.ProblemRef); lerr == nil {
+					q = cp.QuestionFor(sess.ProblemRef)
+					ex.Question = q
+					if cp.Kind == "machine" {
+						ex.Stages = len(cp.MC.Stages)
+					}
+				}
+				if ex.Runs, err = w.Store.Runs(cctx, job.UserID, job.ID); err == nil {
+					ex.Hints, err = w.Store.Hints(cctx, job.UserID, job.ID)
+				}
+			}
+			if err == nil {
+				rep, err = BuildReport(cctx, sess, plan, turns, w.Assessor, ex)
+			}
 		}
 	}
 	if err != nil {

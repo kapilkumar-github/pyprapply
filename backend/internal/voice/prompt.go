@@ -134,13 +134,17 @@ func WorkBlock(items []Work, changed map[string]bool, inUse string) string {
 // NudgeLine is added when the candidate has been quiet for a while at a tool.
 const NudgeLine = "\nThe candidate has been quiet for a while. If they are plainly working or thinking, reply with exactly <silent/>. Otherwise give one short, gentle prompt, such as asking how it is going or what they are weighing. Do not hint at the answer.\n"
 
-var reMarker = regexp.MustCompile(`\[\[tool:(notes|code|board)\]\]`)
+// RunLine is added to the turn after the candidate ran or submitted code.
+const RunLine = "\nThe candidate has just run or submitted code: the results are in the tests block above. Say one short thing about it, or ask one question about it, unless they are plainly mid-thought. If a stage was cleared, introduce the next stage aloud now. Never reveal what a hidden test checks.\n"
 
-// StripMarkers removes [[tool:x]] from a phrase of the reply and returns the tool it suggested, if any.
-func StripMarkers(phrase string) (string, string) {
-	tool := ""
+var reMarker = regexp.MustCompile(`\[\[tool:(notes|code|board)\]\]`)
+var reHint = regexp.MustCompile(`\[\[hint\]\]`)
+
+// StripMarkers removes [[tool:x]] and [[hint]] from a phrase of the reply. It returns the cleaned phrase, the tool it suggested and whether it gave a hint.
+func StripMarkers(phrase string) (text, tool string, hint bool) {
 	if m := reMarker.FindStringSubmatch(phrase); m != nil {
 		tool = m[1]
 	}
-	return strings.TrimSpace(reMarker.ReplaceAllString(phrase, "")), tool
+	hint = reHint.MatchString(phrase)
+	return strings.TrimSpace(reHint.ReplaceAllString(reMarker.ReplaceAllString(phrase, ""), "")), tool, hint
 }
