@@ -2,14 +2,17 @@
 
 import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
-import { ArrowLeft, Headphones, LoaderCircle, Mic, ShieldCheck } from "lucide-react"
+import { ArrowLeft, Headphones, LoaderCircle, Map as MapIcon, Mic, ShieldCheck } from "lucide-react"
 import { toast } from "sonner"
 
+import { CameraButton, CameraTile, CAMERA_NOTE } from "@/components/interview/camera-tile"
+import { Tour } from "@/components/interview/tour"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, errorMessage } from "@/lib/api/client"
-import { levelLabel, mintTicket, roundLabel, type InterviewDetail } from "@/lib/api/interviews"
+import { levelLabel, mintTicket, roundLabel, useInterviews, type InterviewDetail } from "@/lib/api/interviews"
+import type { Camera } from "@/lib/interview/camera"
 import { InterviewCall } from "@/lib/interview/call"
 import { micErrorMessage, openMic, openSilent, type Mic as MicHandle } from "@/lib/interview/mic"
 
@@ -17,12 +20,22 @@ import { micErrorMessage, openMic, openSilent, type Mic as MicHandle } from "@/l
  * Before the clock: what will happen, a microphone check, and the Start button. Nothing here uses interview time. The interview can be left and
  * started later.
  */
-export function Prep({ detail, onStarted }: { detail: InterviewDetail; onStarted: (call: InterviewCall, typedOnly: boolean) => void }) {
+export function Prep({ detail, camera, onStarted }: { detail: InterviewDetail; camera: Camera; onStarted: (call: InterviewCall, typedOnly: boolean) => void }) {
   const router = useRouter()
   const { session, round } = detail
   const [mic, setMic] = useState<MicHandle | null>(null)
   const [micError, setMicError] = useState<string | null>(null)
   const [refused, setRefused] = useState<string | null>(null)
+  // The tour opens by itself once, for someone who has never finished an interview. It can always be opened again.
+  const past = useInterviews()
+  const [tourSeen, setTourSeen] = useState(() => typeof window !== "undefined" && window.localStorage.getItem("pypr.interview.tour") === "1")
+  const [tourOpen, setTourOpen] = useState(false)
+  const showTour = tourOpen || (!!past.data && !past.data.some((i) => i.status === "ended") && !tourSeen)
+  const closeTour = () => {
+    window.localStorage.setItem("pypr.interview.tour", "1")
+    setTourSeen(true)
+    setTourOpen(false)
+  }
   const [typedOnly, setTypedOnly] = useState(false)
   const [starting, setStarting] = useState(false)
   const [asking, setAsking] = useState(false)
@@ -169,6 +182,11 @@ export function Prep({ detail, onStarted }: { detail: InterviewDetail; onStarted
             )}
           </div>
 
+          <div className="space-y-1.5">
+            <CameraButton camera={camera} size="sm" />
+            <p className="text-xs text-muted-foreground">{CAMERA_NOTE}</p>
+          </div>
+
           <p className="flex items-start gap-2 text-xs text-muted-foreground">
             <Headphones className="mt-0.5 size-3.5 shrink-0" aria-hidden /> Headphones stop the interviewer from hearing itself.
           </p>
@@ -196,11 +214,17 @@ export function Prep({ detail, onStarted }: { detail: InterviewDetail; onStarted
             {resumed ? "The clock continues from where you left off." : `The ${session.minutes}-minute clock starts when you press Start.`}
           </p>
         </div>
+        <Button type="button" variant="ghost" size="sm" onClick={() => setTourOpen(true)}>
+          <MapIcon data-icon="inline-start" />
+          Take a 30-second tour
+        </Button>
         <Button type="button" variant="ghost" size="sm" onClick={() => router.push("/mock-interview")}>
           <ArrowLeft data-icon="inline-start" />
           Back to interviews
         </Button>
       </aside>
+      {showTour && <Tour round={roundLabel(session.round)} minutes={session.minutes} onClose={closeTour} />}
+      <CameraTile camera={camera} className="fixed right-4 bottom-4 z-10" />
     </div>
   )
 }

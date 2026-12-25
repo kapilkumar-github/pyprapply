@@ -32,6 +32,13 @@ func New(key string, models []string) *Client {
 	return &Client{key: key, models: models, http: &http.Client{Timeout: 100 * time.Second}, url: chatURL}
 }
 
+// WithURL points the client at another chat completions address. For tests, and for providers that speak the same protocol.
+func (c *Client) WithURL(u string) *Client {
+	cp := *c
+	cp.url = u
+	return &cp
+}
+
 // WithTimeout returns a client that waits up to d for a reply. Long generations (whole coding problems) need more than the default.
 func (c *Client) WithTimeout(d time.Duration) *Client {
 	cp := *c

@@ -51,6 +51,27 @@ var rounds = map[string]Round{
 		Summary: "Your story, why you are moving, and what you expect.",
 		Opens:   "conversation", Lengths: []int{15, 30}, Recommended: 15,
 		Areas: []string{"Clarity", "Career story", "Interest and fit", "Professionalism", "Questions asked"},
+		Style: "You are a recruiter at the company, running a first screening call. You care about a clear introduction, the candidate's career story, why they are moving, " +
+			"real interest in this role, what they expect, and how they communicate. Be warm and professional. " +
+			"Never ask about age, marriage, children, religion, caste, health or politics, even as practice. Salary expectations may come up, but give no salary figures yourself.",
+		Parts: map[int][]Part{
+			15: {
+				{"Introduction", 1, "Greet warmly and ask them to introduce themselves in a minute."},
+				{"Career story", 4, "Walk through their career: why each move, what they learned, what they want next."},
+				{"Interest in this role", 5, "Probe why this role and this company, what they know about it, and what they would want to work on."},
+				{"Expectations", 3, "Ask about notice period, location or work arrangement, and compensation expectations. Do not state any figures yourself."},
+				{"Close", 2, "Ask if they have a question, answer briefly and honestly, thank them and end."},
+			},
+			30: {
+				{"Introduction", 2, "Greet warmly and ask them to introduce themselves in two minutes."},
+				{"Career story", 8, "Walk through their career in detail: each move, what they learned, gaps or changes, and what they want next."},
+				{"Why they are moving", 5, "Probe the reasons for looking now, what they would not want to repeat, and how they handle disagreement."},
+				{"Interest in this role", 6, "Probe why this role and company, what they know of it, and a situational question about how they would handle a first month there."},
+				{"Expectations", 5, "Ask about notice period, location or work arrangement, and compensation expectations. Do not state any figures yourself."},
+				{"Questions from the candidate", 3, "Invite their questions and answer briefly and honestly. Never claim to work for the company."},
+				{"Close", 1, "Thank them and end."},
+			},
+		},
 	},
 	"hiring_manager": {
 		Key: "hiring_manager", Name: "Hiring manager", Interviewer: "An engineering manager for the role",

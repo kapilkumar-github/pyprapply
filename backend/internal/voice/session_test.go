@@ -3,10 +3,14 @@ package voice
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"pypr/backend/internal/openrouter"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -456,4 +460,53 @@ func (c *capConductor) Reply(ctx context.Context, in TurnInput, out func(string)
 	u, err := c.FakeConductor.Reply(ctx, in, out)
 	u.PromptTokens = 15*23000 + 1
 	return u, err
+}
+
+func TestConductorFallsBackToTheBackupModel(t *testing.T) {
+	sse := func(w http.ResponseWriter, text string) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintf(w, "data: {\"model\":\"m\",\"choices\":[{\"delta\":{\"content\":%q}}]}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":2,\"cost\":0.001}}\n\ndata: [DONE]\n\n", text)
+	}
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select { // gives no word within the wait
+		case <-r.Context().Done():
+		case <-time.After(3 * time.Second):
+		}
+	}))
+	defer slow.Close()
+	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "down", 500) }))
+	defer broken.Close()
+	var calls int32
+	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { atomic.AddInt32(&calls, 1); sse(w, "From the backup.") }))
+	defer good.Close()
+	mk := func(u string) *openrouter.Client { return openrouter.New("k", []string{"m"}).WithURL(u) }
+	in := TurnInput{System: "s", History: []Msg{{Role: "user", Text: "hi"}}}
+	run := func(c OpenRouterConductor) (string, error) {
+		var got strings.Builder
+		_, err := c.Reply(context.Background(), in, func(s string) error { got.WriteString(s); return nil })
+		return got.String(), err
+	}
+	// 1. The first model says nothing in time: the second answers, and only once.
+	if got, err := run(OpenRouterConductor{Primary: mk(slow.URL), Backup: mk(good.URL), FirstTokenWait: 150 * time.Millisecond}); err != nil || got != "From the backup." {
+		t.Fatalf("slow primary: %q %v", got, err)
+	}
+	// 2. The first model fails outright: the second answers.
+	if got, err := run(OpenRouterConductor{Primary: mk(broken.URL), Backup: mk(good.URL)}); err != nil || got != "From the backup." {
+		t.Fatalf("failing primary: %q %v", got, err)
+	}
+	// 3. Once words have gone out, the first answer stands: no second voice.
+	partial := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Half an\"}}]}\n\n") // then the stream is cut
+	}))
+	defer partial.Close()
+	before := atomic.LoadInt32(&calls)
+	got, err := run(OpenRouterConductor{Primary: mk(partial.URL), Backup: mk(good.URL)})
+	if err == nil || got != "Half an" || atomic.LoadInt32(&calls) != before {
+		t.Fatalf("a cut stream after speech must not trigger the backup: %q %v", got, err)
+	}
+	// 4. No backup: the error comes back.
+	if _, err := run(OpenRouterConductor{Primary: mk(broken.URL)}); err == nil {
+		t.Fatal("want an error")
+	}
 }

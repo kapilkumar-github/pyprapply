@@ -159,3 +159,13 @@ What exists now. The hiring manager round, 15 or 30 minutes, with the whole path
 - Timing against real people and a real language model: the OpenRouter conductor is written and its stream parsing is tested, but it has not run against the live service because no interview key was available. The reply-time figures in the PRD are still unmeasured end to end.
 - Interviews that are left open (a closed tab, a crash) are not closed by a timer yet; they can be resumed.
 - Credits and limits, the interview report, the tour, the camera, other rounds, the whiteboard and code tools, and removing the old features.
+
+## Slice 2: a natural conversation
+
+- **HR round** (15 or 30 minutes) as data in `rounds.go`, with the HR limits from the PRD in its style (no questions about age, marriage, children, religion, caste, health or politics; no salary figures from the interviewer).
+- **Reconnect.** A dropped call is retried twice on its own, then the person can press Reconnect. The interview stays open, the clock only runs while a call is connected, and an interview nobody comes back to is ended and settled after three minutes without a sign of life.
+- **Fallback model.** If the first model gives no word within 2.5 seconds, or fails, the backup answers, once. After the first word has gone to the speaker, the first answer stands. Tested against fake providers.
+- **Engine room** on the call and as a replay on the report page: which stage is working, a bar for each reply (end-of-answer wait, speech to text, model and voice to the first sound), interruptions, errors, model, tokens and cost. Built only from the events the voice service records; a missing value says "not reported". Timings are the server's, so they leave out the network.
+- **Optional camera.** It only shows the person to themselves, in a small mirrored tile that can be moved and hidden. It is asked for only when switched on, stopped when switched off or when the page is left, and an ESLint rule keeps `MediaRecorder`, `RTCPeerConnection`, `captureStream` and friends out of the interview code. A browser run checked that nothing larger than a microphone frame goes over any socket.
+- **Tour**, a five-step walk over a copy of the real call screen (the same components, sample captions, nothing connected or counted). It opens by itself once for someone who has never finished an interview, and can be replayed.
+- Phones: the rail becomes a bottom bar, the layout was run at 390 px in light and dark.

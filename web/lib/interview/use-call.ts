@@ -17,6 +17,7 @@ const idle: CallState = {
   notice: null,
   endReason: null,
   saved: {},
+  events: [],
 }
 const noop = () => () => {}
 

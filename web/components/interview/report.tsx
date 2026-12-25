@@ -7,6 +7,7 @@ import { ArrowLeft, ChevronDown, LoaderCircle, RotateCcw, Trash2 } from "lucide-
 import { toast } from "sonner"
 
 import { EmptyState } from "@/components/common/empty-state"
+import { EngineRoom } from "@/components/interview/engine-room"
 import { StartInterviewPanel } from "@/components/interview/start-panel"
 import {
   AlertDialog,
@@ -27,6 +28,7 @@ import {
   roundLabel,
   useDeleteInterview,
   useInterview,
+  useInterviewEvents,
   useRetryReport,
   type InterviewDetail,
   type Point,
@@ -186,6 +188,8 @@ function Body({ detail }: { detail: InterviewDetail }) {
         </Collapsible>
       </section>
 
+      {session.status === "ended" && <Replay id={session.id} />}
+
       {session.resumeId && <StartInterviewPanel open={again} onOpenChange={setAgain} resumeId={session.resumeId} />}
       <AlertDialog open={confirm} onOpenChange={setConfirm}>
         <AlertDialogContent>
@@ -216,7 +220,9 @@ function Body({ detail }: { detail: InterviewDetail }) {
   )
 }
 
-function ReportBody({ report }: { report: Report }) {
+function ReportBody({ report: raw }: { report: Report }) {
+  // Older reports may hold nulls where a list is empty.
+  const report: Report = { ...raw, scores: raw.scores ?? [], worked: raw.worked ?? [], improve: raw.improve ?? [], practise: raw.practise ?? [], coverage: raw.coverage ?? [] }
   return (
     <div className="space-y-8">
       <section className="space-y-2">
@@ -348,6 +354,27 @@ function Coverage({ report }: { report: Report }) {
     <section className="space-y-2">
       <h2 className="text-sm font-semibold">Not reached</h2>
       <p className="text-sm text-muted-foreground">The interview ended before {missed.map((m) => m.part.toLowerCase()).join(", ")}. These never lower a score.</p>
+    </section>
+  )
+}
+
+/** The engine room after the call: why each reply was fast or slow. There is no audio, because none is stored. */
+function Replay({ id }: { id: string }) {
+  const [open, setOpen] = useState(false)
+  const events = useInterviewEvents(id, open)
+  return (
+    <section className="space-y-2" aria-labelledby="replay-h">
+      <Collapsible open={open} onOpenChange={setOpen}>
+        <CollapsibleTrigger className="group flex w-full items-center justify-between rounded-lg px-1 py-1.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+          <h2 id="replay-h" className="text-sm font-semibold">
+            Engine room
+          </h2>
+          <ChevronDown className="size-4 text-muted-foreground transition-transform group-aria-expanded:rotate-180" aria-hidden />
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          {events.isPending ? <Skeleton className="mt-2 h-32 w-full rounded-xl" /> : events.isError ? <p className="py-3 text-sm text-destructive">Couldn&apos;t load the timings.</p> : <EngineRoom events={events.data} live={false} />}
+        </CollapsibleContent>
+      </Collapsible>
     </section>
   )
 }

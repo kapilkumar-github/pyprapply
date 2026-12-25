@@ -147,3 +147,12 @@ func TestBuildReport(t *testing.T) {
 		t.Errorf("no assessor: %+v", r)
 	}
 }
+
+func TestMarshalReportNeverHasNullLists(t *testing.T) {
+	raw := string(MarshalReport(Report{Summary: "x"}))
+	for _, k := range []string{"scores", "worked", "improve", "practise", "coverage"} {
+		if !strings.Contains(raw, `"`+k+`":[]`) {
+			t.Errorf("%s must be an empty list, not null: %s", k, raw)
+		}
+	}
+}

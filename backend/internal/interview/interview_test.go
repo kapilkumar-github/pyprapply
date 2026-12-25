@@ -103,6 +103,19 @@ func TestRounds(t *testing.T) {
 			t.Errorf("parts for %d minutes add up to %d", l, sum)
 		}
 	}
+	hr, _ := Lookup("hr")
+	if !hr.Implemented() {
+		t.Error("hr is built")
+	}
+	for _, l := range hr.Lengths {
+		sum := 0
+		for _, p := range hr.Parts[l] {
+			sum += p.Minutes
+		}
+		if sum != l {
+			t.Errorf("hr parts for %d minutes add up to %d", l, sum)
+		}
+	}
 	if dsa, _ := Lookup("dsa"); dsa.Implemented() {
 		t.Error("dsa must not be open yet")
 	}
@@ -162,7 +175,7 @@ func TestConfigGate(t *testing.T) {
 	if !c.roundOn("hiring_manager") || c.roundOn("dsa") || c.roundOn("nope") {
 		t.Error("only the implemented default round is on")
 	}
-	if !(Config{Rounds: []string{"hiring_manager", "hr"}}).roundOn("hiring_manager") || (Config{Rounds: []string{"hiring_manager", "hr"}}).roundOn("hr") {
-		t.Error("a listed round that isn't implemented stays off")
+	if !(Config{Rounds: []string{"hiring_manager", "hr", "dsa"}}).roundOn("hr") || (Config{Rounds: []string{"hiring_manager", "dsa"}}).roundOn("dsa") || (Config{}).roundOn("hr") {
+		t.Error("a round opens only when it is built and listed")
 	}
 }

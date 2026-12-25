@@ -339,5 +339,23 @@ func (a LLMAssessor) Assess(ctx context.Context, in AssessInput) (Assessment, er
 	return out, err
 }
 
-// MarshalReport is the form stored in the database.
-func MarshalReport(r Report) json.RawMessage { b, _ := json.Marshal(r); return b }
+// MarshalReport is the form stored in the database. Lists are never null, so the page can always loop over them.
+func MarshalReport(r Report) json.RawMessage {
+	if r.Scores == nil {
+		r.Scores = []Score{}
+	}
+	if r.Worked == nil {
+		r.Worked = []Point{}
+	}
+	if r.Improve == nil {
+		r.Improve = []Point{}
+	}
+	if r.Practise == nil {
+		r.Practise = []string{}
+	}
+	if r.Coverage == nil {
+		r.Coverage = []Coverage{}
+	}
+	b, _ := json.Marshal(r)
+	return b
+}

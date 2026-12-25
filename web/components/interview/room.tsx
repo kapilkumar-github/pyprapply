@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useQueryClient } from "@tanstack/react-query"
@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError } from "@/lib/api/client"
 import { mintTicket, useInterview } from "@/lib/api/interviews"
 import { InterviewCall } from "@/lib/interview/call"
+import { useCamera } from "@/lib/interview/camera"
 import { useCall } from "@/lib/interview/use-call"
 
 /** The interview screen: preparation, the live call, and the end. It sits outside the app shell, full screen. */
@@ -24,6 +25,9 @@ export function InterviewRoom({ id }: { id: string }) {
   const [call, setCall] = useState<InterviewCall | null>(null)
   const [typedOnly, setTypedOnly] = useState(false)
   const state = useCall(call)
+  const camera = useCamera()
+  const [rejoining, setRejoining] = useState(false)
+  const tries = useRef(0)
 
   // Closing the page, or leaving, drops the call without ending the interview.
   useEffect(() => () => call?.close(), [call])
@@ -42,10 +46,22 @@ export function InterviewRoom({ id }: { id: string }) {
     const old = call
     if (!old) return
     const ticket = await mintTicket(id)
+    old.detach()
+    setRejoining(true)
     const next = new InterviewCall(ticket.url, ticket.ticket, old.micHandle())
-    await next.connect()
     setCall(next)
+    await next.connect()
   }, [call, id])
+
+  // A dropped connection is retried twice on its own, a moment apart, before the person is asked to press Reconnect. The interview is
+  // still open on the server and its clock only runs while a call is connected.
+  useEffect(() => {
+    if (state.status === "live") tries.current = 0
+    if (state.status !== "dropped" || tries.current >= 2) return
+    tries.current++
+    const t = setTimeout(() => void reconnect().catch(() => {}), 1500)
+    return () => clearTimeout(t)
+  }, [state.status, reconnect])
 
   if (detail.isPending) return <Loading />
   if (detail.isError) {
@@ -76,12 +92,13 @@ export function InterviewRoom({ id }: { id: string }) {
   if (finished || d.session.status === "ended" || d.session.status === "failed") {
     return <ToReport id={id} />
   }
-  if (call && (state.status === "live" || state.status === "dropped" || state.status === "failed")) {
-    return <Live call={call} detail={d} typedOnly={typedOnly} onLeave={leave} onReconnect={reconnect} />
+  if (call && (state.status === "live" || state.status === "dropped" || state.status === "failed" || (state.status === "connecting" && rejoining))) {
+    return <Live call={call} detail={d} typedOnly={typedOnly} camera={camera} onLeave={leave} onReconnect={reconnect} />
   }
   return (
     <Prep
       detail={d}
+      camera={camera}
       onStarted={(c, typed) => {
         setCall(c)
         setTypedOnly(typed)

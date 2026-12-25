@@ -1,10 +1,12 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { AlertTriangle, ArrowLeft, MessagesSquare, NotebookPen, WifiOff } from "lucide-react"
+import { Activity, AlertTriangle, ArrowLeft, MessagesSquare, NotebookPen, WifiOff } from "lucide-react"
 import { toast } from "sonner"
 
+import { CameraButton, CameraTile } from "@/components/interview/camera-tile"
 import { Captions } from "@/components/interview/captions"
+import { EngineRoom } from "@/components/interview/engine-room"
 import { Controls } from "@/components/interview/controls"
 import { Presence } from "@/components/interview/presence"
 import { RichTextEditor, type RichTextValue } from "@/components/editor/rich-text-editor"
@@ -23,22 +25,25 @@ import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { roundLabel, type InterviewDetail } from "@/lib/api/interviews"
 import type { InterviewCall } from "@/lib/interview/call"
+import type { Camera } from "@/lib/interview/camera"
 import { formatClock, useCall } from "@/lib/interview/use-call"
 import { cn } from "@/lib/utils"
 
-type Tool = "conversation" | "notes"
+type Tool = "conversation" | "notes" | "engine"
 
 /** The call itself: the interviewer, captions, the clock, a notes tool, and the controls. */
 export function Live({
   call,
   detail,
   typedOnly,
+  camera,
   onLeave,
   onReconnect,
 }: {
   call: InterviewCall
   detail: InterviewDetail
   typedOnly: boolean
+  camera: Camera
   onLeave: () => void
   onReconnect: () => void
 }) {
@@ -61,6 +66,7 @@ export function Live({
 
   const low = state.remainingMs !== null && state.remainingMs <= 60_000
   const dropped = state.status === "dropped" || state.status === "failed"
+  const reconnecting = state.status === "connecting"
 
   return (
     <div className="flex h-dvh flex-col bg-background">
@@ -84,6 +90,13 @@ export function Live({
         </p>
       </header>
 
+      {reconnecting && (
+        <Alert className="m-3 w-auto">
+          <WifiOff />
+          <AlertTitle>Reconnecting…</AlertTitle>
+          <AlertDescription>Your interview is still open. The clock is paused until you are back.</AlertDescription>
+        </Alert>
+      )}
       {dropped && (
         <Alert variant="destructive" className="m-3 w-auto">
           <WifiOff />
@@ -103,6 +116,7 @@ export function Live({
             [
               { id: "conversation", label: "Conversation", icon: <MessagesSquare /> },
               { id: "notes", label: "Notes", icon: <NotebookPen /> },
+              { id: "engine", label: "Engine room", icon: <Activity /> },
             ] as const
           ).map((t) => (
             <Tooltip key={t.id}>
@@ -116,16 +130,24 @@ export function Live({
           ))}
         </nav>
 
-        {tool === "conversation" ? (
-          <main className="flex min-h-0 flex-1 flex-col items-center justify-between gap-4 overflow-hidden px-4 py-6">
+        {tool === "engine" ? (
+          <main className="min-h-0 flex-1 overflow-y-auto">
+            <EngineRoom events={state.events} live />
+          </main>
+        ) : tool === "conversation" ? (
+          <main className="relative flex min-h-0 flex-1 flex-col items-center justify-between gap-4 overflow-hidden px-4 py-6">
             <div className="flex flex-1 flex-col items-center justify-center gap-8">
               <Presence call={call} phase={state.phase} />
               <Captions lines={state.lines} className="max-h-[28vh] w-full max-w-2xl" />
             </div>
-            <div className="w-full max-w-2xl">
+            <div className="w-full max-w-2xl space-y-3">
               <ErrorLine state={state} call={call} />
               <Controls call={call} state={state} typedOnly={typedOnly} />
+              <div className="flex justify-center">
+                <CameraButton camera={camera} size="sm" />
+              </div>
             </div>
+            <CameraTile camera={camera} className="absolute right-4 bottom-28 z-10 md:bottom-6" />
           </main>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col md:flex-row">

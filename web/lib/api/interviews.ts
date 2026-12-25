@@ -203,3 +203,13 @@ export type Features = { legacy: boolean; retiredOn: string; hasLegacyData: bool
 export function useFeatures() {
   return useQuery({ queryKey: ["features"] as const, queryFn: () => api<Features>("/features"), staleTime: 5 * 60_000 })
 }
+
+/** The timed events of a finished interview, for the engine room replay. */
+export function useInterviewEvents(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["interviews", id, "events"] as const,
+    enabled,
+    queryFn: async () =>
+      (await api<{ seq: number; atMs: number; kind: string; data: Record<string, unknown> | null }[]>(`/interviews/${encodeURIComponent(id)}/events`)).map((e) => ({ at: e.atMs, kind: e.kind, data: e.data })),
+  })
+}

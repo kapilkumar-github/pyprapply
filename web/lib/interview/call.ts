@@ -1,3 +1,4 @@
+import type { EngineEvent } from "./engine"
 import type { Mic } from "./mic"
 
 /** The live call with the voice service (docs/ai-interviewer-prd.md section 6.4). */
@@ -20,6 +21,8 @@ export type CallState = {
   endReason: string | null
   /** Highest saved version of each tool, as the server confirmed. */
   saved: Record<string, number>
+  /** The voice service's timed events for the engine room, newest last. */
+  events: EngineEvent[]
 }
 
 type Frame = {
@@ -39,6 +42,7 @@ const initial: CallState = {
   notice: null,
   endReason: null,
   saved: {},
+  events: [],
 }
 
 export class InterviewCall {
@@ -54,6 +58,7 @@ export class InterviewCall {
   private replyRate = 24000
   private ignoreUpTo = 0
   private worklet: AudioWorkletNode | null = null
+  private detached = false
 
   constructor(
     private url: string,
@@ -102,6 +107,7 @@ export class InterviewCall {
     ws.onclose = () => {
       this.stopCapture()
       this.stopPlayback()
+      if (this.detached) return
       if (this.state.status === "live" || this.state.status === "connecting") this.set({ status: "dropped", phase: null })
     }
     ws.onerror = () => {
@@ -153,6 +159,11 @@ export class InterviewCall {
       case "notice":
         this.set({ notice: f.kind as CallState["notice"] })
         break
+      case "event": {
+        const ev: EngineEvent = { at: f.at as number, kind: f.kind as string, data: (f.data as Record<string, unknown>) ?? null, seen: performance.now() }
+        this.set({ events: [...this.state.events.slice(-399), ev] })
+        break
+      }
       case "artifact_saved":
         this.set({ saved: { ...this.state.saved, [f.tool as string]: f.version as number } })
         break
@@ -235,12 +246,19 @@ export class InterviewCall {
   dismissNotice = () => this.set({ notice: null })
   clearError = () => this.set({ error: null })
 
-  /** Leaves the call. Without end() the interview stays open and can be resumed. */
-  close() {
+  /** Lets go of the connection but keeps the microphone, so a reconnect doesn't ask for it again. */
+  detach() {
+    this.detached = true
     this.stopCapture()
     this.stopPlayback()
     this.ws?.close()
     this.ws = null
-    this.mic.stop()
+  }
+
+  /** Leaves the call. Without end() the interview stays open and can be resumed. */
+  close() {
+    const wasDetached = this.detached
+    this.detach()
+    if (!wasDetached) this.mic.stop()
   }
 }
