@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -200,7 +201,17 @@ func (h *Handler) createSession(w http.ResponseWriter, r *http.Request) {
 		source = "detected"
 	}
 	resumeCtx := ResumeContext(data)
-	sess, err := h.store.Create(r.Context(), NewSession{UserID: user.ID, ResumeID: in.ResumeID, Round: in.Round, Level: level, LevelSource: source,
+	ref := ""
+	if _, ok := PickQuestion(in.Round, nil, ""); ok {
+		seen, err := h.store.SeenQuestions(r.Context(), user.ID, in.Round)
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		q, _ := PickQuestion(in.Round, seen, fmt.Sprintf("%s:%d", user.ID, time.Now().UnixNano()))
+		ref = q.Ref
+	}
+	sess, err := h.store.Create(r.Context(), NewSession{ProblemRef: ref, UserID: user.ID, ResumeID: in.ResumeID, Round: in.Round, Level: level, LevelSource: source,
 		Company: in.Company, JobDescription: in.JobDescription, ResumeContext: resumeCtx, Minutes: in.Minutes})
 	if err != nil {
 		h.fail(w, err)
@@ -254,7 +265,12 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"session": sess, "turns": turns, "artifacts": arts, "report": report,
+	var question *PublicQuestion
+	if q, ok := QuestionByRef(sess.Round, sess.ProblemRef); ok && sess.ProblemRef != "" {
+		p := q.Public()
+		question = &p
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"session": sess, "turns": turns, "artifacts": arts, "report": report, "question": question,
 		"round": roundView{Key: round.Key, Name: round.Name, Interviewer: round.Interviewer, Summary: round.Summary, Opens: round.Opens,
 			Lengths: round.Lengths, Recommended: round.Recommended, Available: true, Parts: round.Parts[sess.ChosenMinutes]}})
 }

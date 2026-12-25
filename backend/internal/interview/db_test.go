@@ -451,3 +451,34 @@ func TestStuckReportIsTakenAgain(t *testing.T) {
 		t.Fatal("a report stuck for over five minutes must be taken again")
 	}
 }
+
+func TestDesignRoundAsksADifferentQuestionEachTimeAndHidesTheAnswer(t *testing.T) {
+	e := newEnv(t, Config{Enabled: true, VoiceURL: "wss://x", Rounds: []string{"hld", "lld"}})
+	a := e.user()
+	r := a.resume("A")
+	titles := map[string]bool{}
+	for i := 0; i < 4; i++ {
+		var s Session
+		a.do("POST", "/api/interviews", map[string]any{"resumeId": r, "round": "hld", "minutes": 30}, &s, 201)
+		e.h.Wait()
+		var raw map[string]json.RawMessage
+		a.do("GET", "/api/interviews/"+s.ID, nil, &raw, 200)
+		var q PublicQuestion
+		if err := json.Unmarshal(raw["question"], &q); err != nil || q.Title == "" || q.Statement == "" {
+			t.Fatalf("no question: %s", raw["question"])
+		}
+		if titles[q.Title] {
+			t.Fatalf("the same question twice in a row of fresh interviews: %s", q.Title)
+		}
+		titles[q.Title] = true
+		for _, leak := range []string{"Non-functional", "Numbers a good answer", "Hidden", "checklist", "Needs"} {
+			if bytes.Contains(raw["question"], []byte(leak)) || bytes.Contains(raw["session"], []byte(leak)) {
+				t.Fatalf("the answer leaked (%s): %s", leak, raw["question"])
+			}
+		}
+		call, err := e.store.LoadCall(context.Background(), a.id, s.ID)
+		if err != nil || call.Question.Hidden == "" || len(call.Question.Needs) == 0 {
+			t.Fatalf("the call must carry the full question: %+v %v", call.Question, err)
+		}
+	}
+}

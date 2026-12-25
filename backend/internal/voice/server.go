@@ -254,6 +254,9 @@ func (s *Server) readLoop(ctx context.Context, cancel context.CancelFunc, conn *
 		}
 		switch kind {
 		case websocket.MessageBinary:
+			if len(data) > 64<<10 {
+				return // audio frames are small; a big one is not audio
+			}
 			if queued.Load() || len(data) < 2 || len(data)%2 != 0 {
 				continue
 			}

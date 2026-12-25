@@ -3,6 +3,7 @@ package voice
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"math"
@@ -53,12 +54,15 @@ type Timing struct {
 	Hold                 time.Duration // "give me a moment"
 	Tick, SaveEvery      time.Duration
 	ClosingGrace         time.Duration // longest the closing line may take
+	ToolQuiet            time.Duration // a pause in typing or drawing shorter than this isn't the end of an answer
+	Nudge, NudgeGap      time.Duration // quiet for this long gets one gentle prompt; at least this long before the next
 	LimitGrace           time.Duration // longest a reply that is being spoken may run past the time limit
 }
 
 func DefaultTiming() Timing {
 	return Timing{EndWait: DefaultEndWait, EndWaitLong: DefaultEndWaitLong, BargeIn: 250 * time.Millisecond, BargeThreshold: 0.03,
-		Hold: 60 * time.Second, Tick: time.Second, SaveEvery: 15 * time.Second, ClosingGrace: 20 * time.Second, LimitGrace: 8 * time.Second}
+		Hold: 60 * time.Second, Tick: time.Second, SaveEvery: 15 * time.Second, ClosingGrace: 20 * time.Second, LimitGrace: 8 * time.Second,
+		ToolQuiet: 4 * time.Second, Nudge: 90 * time.Second, NudgeGap: 2 * time.Minute}
 }
 
 type phase int
@@ -69,6 +73,13 @@ const (
 	speaking
 	closing
 )
+
+// workState is one tool's latest content. Only the latest version is kept, so a long session doesn't fill the prompt with old copies.
+type workState struct {
+	version, sent int
+	text          string
+	findings      []interview.Finding
+}
 
 type segJob struct {
 	id    int
@@ -83,6 +94,7 @@ type sttResult struct {
 }
 
 type replyResult struct {
+	silent      bool
 	turn        int
 	spoken      string
 	interrupted bool
@@ -120,6 +132,12 @@ type Session struct {
 	cancelRep context.CancelFunc
 	replyTurn int
 	endTimer  *time.Timer
+	works     map[string]*workState // the latest content of each tool, as text for the interviewer
+	toolInUse string
+	lastHeard time.Time // the last sign of the candidate: speech, typing, drawing
+	lastNudge time.Time
+	lastEdit  time.Time
+	nudgeNext bool
 	useMu     sync.Mutex
 	tokensIn  int // language model tokens used so far in this interview (PRD section 9.2 caps them)
 	tokensOut int
@@ -148,7 +166,7 @@ func NewSession(call interview.Call, in <-chan Inbound, out Sender, d Deps, t Ti
 		segs:    make(chan segJob, 16),
 		results: make(chan sttResult, 16),
 		replies: make(chan replyResult, 4), speakNow: make(chan int, 4),
-		notices: map[string]bool{}, persistQ: make(chan func(context.Context), 512)}
+		works: map[string]*workState{}, notices: map[string]bool{}, persistQ: make(chan func(context.Context), 512)}
 }
 
 // tokenCaps are the hidden limits for this interview: per minute of its length (PRD section 9.2).
@@ -180,6 +198,7 @@ func (s *Session) Run(ctx context.Context) string {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	s.began = time.Now()
+	s.lastHeard = s.began
 	s.vad = s.d.NewVAD()
 	s.endTimer = time.NewTimer(time.Hour)
 	s.endTimer.Stop()
@@ -367,6 +386,7 @@ func (s *Session) handle(ctx context.Context, m Inbound) string {
 		if s.phase == speaking || s.phase == thinking {
 			s.interrupt()
 		}
+		s.lastHeard = time.Now()
 		s.answer = append(s.answer, text)
 		s.finalize(ctx)
 	case MsgMute:
@@ -374,12 +394,12 @@ func (s *Session) handle(ctx context.Context, m Inbound) string {
 	case MsgEnd:
 		return "user"
 	case MsgArtifact:
-		if (f.Tool == "notes" || f.Tool == "code" || f.Tool == "board") && len(f.Content) <= MaxArtifactJSON && f.Version > 0 {
-			tool, v, content := f.Tool, f.Version, f.Content
-			s.persistFn(true, func(c context.Context) { _ = s.d.Persist.SaveArtifact(c, tool, v, content) })
-			_ = s.send(Frame{Type: MsgSaved, Tool: tool, Version: v})
-		}
+		s.onArtifact(f)
 	case MsgTool:
+		switch f.Name {
+		case "conversation", "notes", "code", "board", "engine":
+			s.toolInUse = f.Name
+		}
 		s.event("tool", map[string]any{"name": f.Name})
 	case MsgPlayed:
 		s.event("playback", map[string]any{"turn": f.Turn, "ms": f.MS})
@@ -387,6 +407,91 @@ func (s *Session) handle(ctx context.Context, m Inbound) string {
 		_ = s.send(Frame{Type: MsgPong})
 	}
 	return ""
+}
+
+// onArtifact takes a snapshot of a tool. The browser is never trusted: a board is validated and cleaned before it is stored, and code is cut to a size the
+// interviewer can read.
+func (s *Session) onArtifact(f *Frame) {
+	limit := MaxArtifactJSON
+	if f.Tool == "board" {
+		limit = interview.MaxSceneBytes
+	}
+	if f.Version <= 0 || len(f.Content) == 0 || len(f.Content) > limit {
+		return
+	}
+	var text string
+	var findings []interview.Finding
+	content := f.Content
+	switch f.Tool {
+	case "notes":
+		text = interview.PlainText(content)
+	case "code":
+		var c struct{ Language, Source string }
+		if json.Unmarshal(content, &c) != nil {
+			return
+		}
+		text = numbered(c.Language, c.Source)
+	case "board":
+		clean, err := interview.SanitizeScene(content)
+		if err == nil {
+			var b interview.Board
+			if b, err = interview.ParseBoard(clean); err == nil {
+				content, text, findings = clean, b.Text(), interview.Check(b, s.call.Round, s.call.Question)
+			}
+		}
+		if err != nil {
+			_ = s.send(Frame{Type: MsgError, Code: "board_rejected", Message: "The whiteboard couldn't be saved: it is too large or not readable.", Retryable: true})
+			return
+		}
+	default:
+		return
+	}
+	prev := s.works[f.Tool]
+	if prev != nil && f.Version <= prev.version {
+		return // an old snapshot never replaces a newer one
+	}
+	w := &workState{version: f.Version, text: text, findings: findings}
+	if prev != nil {
+		w.sent = prev.sent
+	}
+	s.works[f.Tool] = w
+	now := time.Now()
+	s.lastHeard, s.lastEdit = now, now
+	tool, v := f.Tool, f.Version
+	s.persistFn(true, func(c context.Context) { _ = s.d.Persist.SaveArtifact(c, tool, v, content) })
+	_ = s.send(Frame{Type: MsgSaved, Tool: tool, Version: v})
+	s.armEnd() // working at the tool is not the end of an answer
+}
+
+// numbered is code as the interviewer reads it: the language, then each line with its number, cut at 12 KB.
+func numbered(lang, src string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Language: %s\n", lang)
+	for i, line := range strings.Split(src, "\n") {
+		fmt.Fprintf(&b, "%3d  %s\n", i+1, line)
+		if b.Len() > 12<<10 {
+			b.WriteString("[code cut]\n")
+			break
+		}
+	}
+	return b.String()
+}
+
+// workBlock is the part of the instructions that shows the tools, and marks what has now been seen.
+func (s *Session) workBlock() string {
+	var items []Work
+	changed := map[string]bool{}
+	for _, tool := range []string{"board", "code", "notes"} {
+		if w := s.works[tool]; w != nil {
+			items = append(items, Work{Tool: tool, Version: w.version, Text: w.text, Findings: w.findings})
+			changed[tool] = w.version > w.sent
+		}
+	}
+	block := WorkBlock(items, changed, s.toolInUse)
+	for _, w := range s.works {
+		w.sent = w.version
+	}
+	return block
 }
 
 func rmsDur(n int) time.Duration { return time.Duration(n) * time.Second / vadRate }
@@ -414,6 +519,7 @@ func (s *Session) audio(ctx context.Context, pcm []float32) {
 	segs := s.vad.Accept(pcm)
 	if s.vad.IsSpeech() && !wasSpeech {
 		s.event("speech_start", nil)
+		s.lastHeard = time.Now()
 		s.endTimer.Stop() // they are talking again
 	}
 	for _, sg := range segs {
@@ -440,6 +546,7 @@ func (s *Session) transcribed(ctx context.Context, r sttResult) {
 		s.event("error", map[string]any{"stage": "stt"})
 		_ = s.send(Frame{Type: MsgError, Code: "stt_failed", Message: "I didn't catch that. Please say it again.", Retryable: true})
 	} else if r.text != "" {
+		s.lastHeard = time.Now()
 		s.answer = append(s.answer, r.text)
 		_ = s.send(Frame{Type: MsgCaption, Role: "candidate", Turn: s.seq + 1, Text: strings.Join(s.answer, " "), Final: false})
 		if s.phase == speaking {
@@ -460,11 +567,18 @@ func (s *Session) armEnd() {
 		return
 	}
 	wait := EndWait(strings.Join(s.answer, " "), s.t.EndWait, s.t.EndWaitLong)
+	// While someone types or draws, a pause isn't the end of what they are saying (PRD section 5.4).
+	if left := s.t.ToolQuiet - time.Since(s.lastHeardEdit()); left > wait {
+		wait = left
+	}
 	if until := time.Until(s.holdUntil); until > wait {
 		wait = until
 	}
 	s.endTimer.Reset(wait)
 }
+
+// lastHeardEdit is when a tool was last edited, or the zero time.
+func (s *Session) lastHeardEdit() time.Time { return s.lastEdit }
 
 func (s *Session) maybeFinalize(ctx context.Context) {
 	if len(s.answer) == 0 {
@@ -506,7 +620,12 @@ func (s *Session) startReply(ctx context.Context, opening bool) {
 	s.sentMu.Lock()
 	s.sent = nil
 	s.sentMu.Unlock()
-	in := TurnInput{System: BuildSystem(s.call, s.elapsed(), s.limit, s.tokenUse() >= 0.9), History: append([]Msg(nil), s.history...), Opening: opening}
+	system := BuildSystem(s.call, s.elapsed(), s.limit, s.tokenUse() >= 0.9) + s.workBlock()
+	if s.nudgeNext {
+		system += NudgeLine
+		s.nudgeNext = false
+	}
+	in := TurnInput{System: system, History: append([]Msg(nil), s.history...), Opening: opening}
 	go s.runReply(rctx, turn, in, opening)
 }
 
@@ -521,6 +640,14 @@ func (s *Session) runReply(ctx context.Context, turn int, in TurnInput, opening 
 		defer spoke.Done()
 		for p := range phrases {
 			if ctx.Err() != nil {
+				continue
+			}
+			// A tool suggestion is a hint to the screen, never speech. The person switches tools; the interviewer never does.
+			p, tool := StripMarkers(p)
+			if tool != "" {
+				_ = s.send(Frame{Type: MsgSuggestTool, Name: tool})
+			}
+			if p == "" {
 				continue
 			}
 			s.event("tts_start", map[string]any{"chars": len(p)})
@@ -551,17 +678,42 @@ func (s *Session) runReply(ctx context.Context, turn int, in TurnInput, opening 
 	var sp Splitter
 	s.event("llm_start", nil)
 	gotFirst := false
+	// The model may answer with exactly <silent/> to say nothing, for instance while the candidate is working. That has to be known before
+	// any text reaches the voice, so the start of the reply is held until it can't be the marker.
+	const silentMark = "<silent/>"
+	var head strings.Builder
+	decided, silent := false, false
 	usage, err := s.d.LLM.Reply(ctx, in, func(text string) error {
 		if !gotFirst {
 			gotFirst = true
 			s.event("llm_first_token", map[string]any{"ms": time.Since(t0).Milliseconds()})
+		}
+		if !decided {
+			head.WriteString(text)
+			h := strings.TrimLeft(head.String(), " \n")
+			if len(h) < len(silentMark) && strings.HasPrefix(silentMark, h) {
+				return ctx.Err() // might still be the marker
+			}
+			decided = true
+			if strings.HasPrefix(h, silentMark) {
+				silent = true
+				return ctx.Err()
+			}
+			text = head.String()
+		} else if silent {
+			return ctx.Err()
 		}
 		for _, p := range sp.Push(text) {
 			phrases <- p
 		}
 		return ctx.Err()
 	})
-	if err == nil {
+	if err == nil && !silent {
+		if !decided && head.Len() > 0 { // a reply too short to be the marker
+			for _, p := range sp.Push(head.String()) {
+				phrases <- p
+			}
+		}
 		if rest := sp.Flush(); rest != "" {
 			phrases <- rest
 		}
@@ -583,7 +735,7 @@ func (s *Session) runReply(ctx context.Context, turn int, in TurnInput, opening 
 	spoken := strings.Join(s.sent, " ")
 	s.sentMu.Unlock()
 	select {
-	case s.replies <- replyResult{turn: turn, spoken: spoken, interrupted: ctx.Err() != nil, err: err, opening: opening}:
+	case s.replies <- replyResult{silent: silent, turn: turn, spoken: spoken, interrupted: ctx.Err() != nil, err: err, opening: opening}:
 	case <-time.After(5 * time.Second):
 	}
 }
@@ -639,6 +791,13 @@ func (s *Session) replyFinished(ctx context.Context, r replyResult) string {
 	}
 	s.cancelRep = nil
 	alreadyStored := s.recorded
+	if r.silent && !alreadyStored && r.err == nil {
+		// The interviewer chose to say nothing. Nothing is stored or shown; the floor is simply the candidate's.
+		s.event("silent", nil)
+		s.setPhase(listening)
+		s.lastHeard = time.Now()
+		return ""
+	}
 	if !alreadyStored {
 		if r.err != nil && !r.interrupted {
 			s.event("error", map[string]any{"stage": "llm"})
@@ -657,6 +816,7 @@ func (s *Session) replyFinished(ctx context.Context, r replyResult) string {
 		return "time" // the hidden cost cap is reached: close the interview cleanly instead of cutting off
 	}
 	if !alreadyStored && s.phase != closing {
+		s.lastHeard = time.Now()
 		s.setPhase(listening)
 		s.armEnd() // they may have started answering while the interviewer was still talking
 	}
@@ -674,6 +834,13 @@ func (s *Session) onTick(ctx context.Context) string {
 			s.notices[n.kind] = true
 			_ = s.send(Frame{Type: MsgNotice, Kind: n.kind})
 		}
+	}
+	if s.t.Nudge > 0 && s.phase == listening && len(s.answer) == 0 && s.pending == 0 && !s.vad.IsSpeech() && !s.muted &&
+		time.Since(s.lastHeard) >= s.t.Nudge && time.Since(s.lastNudge) >= s.t.NudgeGap && rem > time.Minute {
+		s.lastNudge, s.lastHeard = time.Now(), time.Now()
+		s.nudgeNext = true
+		s.event("nudge", nil)
+		s.startReply(ctx, false)
 	}
 	if rem <= 0 && s.phase != closing {
 		// Nobody is cut off mid-sentence: if the interviewer is talking, let that reply end, for a few seconds at most.

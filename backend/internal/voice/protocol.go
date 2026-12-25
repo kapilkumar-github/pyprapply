@@ -35,6 +35,7 @@ const (
 	MsgError        = "error"         // {code, message, retryable}
 	MsgEnded        = "ended"         // {reason}
 	MsgSaved        = "artifact_saved"
+	MsgSuggestTool  = "suggest_tool" // {name}: the interviewer thinks a tool would help; the screen highlights it, the person decides
 	MsgPong         = "pong"
 )
 
@@ -87,8 +88,8 @@ type PartInfo struct {
 
 // Limits on what a client may send.
 const (
-	MaxFrameBytes   = 64 << 10  // one WebSocket message
-	MaxTextChars    = 4000      // a typed answer
-	MaxArtifactJSON = 256 << 10 // one tool snapshot
-	HelloTimeout    = 5         // seconds to authenticate
+	MaxFrameBytes   = (1 << 20) + (64 << 10) // one WebSocket message: room for a whiteboard of up to 1 MB
+	MaxTextChars    = 4000                   // a typed answer
+	MaxArtifactJSON = 256 << 10              // one tool snapshot
+	HelloTimeout    = 5                      // seconds to authenticate
 )

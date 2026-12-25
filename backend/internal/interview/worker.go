@@ -64,7 +64,11 @@ func (w *ReportWorker) Once(ctx context.Context, timeout time.Duration) bool {
 	}
 	var rep Report
 	if err == nil {
-		rep, err = BuildReport(cctx, sess, plan, turns, w.Assessor)
+		var arts []Artifact
+		if arts, err = w.Store.Artifacts(cctx, job.UserID, job.ID); err == nil {
+			q, _ := QuestionByRef(sess.Round, sess.ProblemRef)
+			rep, err = BuildReport(cctx, sess, plan, turns, w.Assessor, Extra{Question: q, Artifacts: arts})
+		}
 	}
 	if err != nil {
 		w.Log.Warn("report failed", "interview", job.ID, "err", err)

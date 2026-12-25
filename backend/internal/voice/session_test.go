@@ -140,16 +140,25 @@ type rig struct {
 }
 
 func fast() Timing {
-	return Timing{EndWait: 60 * time.Millisecond, EndWaitLong: 400 * time.Millisecond, BargeIn: 100 * time.Millisecond, BargeThreshold: 0.03,
+	return Timing{ToolQuiet: 300 * time.Millisecond, EndWait: 60 * time.Millisecond, EndWaitLong: 400 * time.Millisecond, BargeIn: 100 * time.Millisecond, BargeThreshold: 0.03,
 		Hold: 300 * time.Millisecond, Tick: 40 * time.Millisecond, SaveEvery: time.Hour, ClosingGrace: time.Second, LimitGrace: 300 * time.Millisecond}
 }
 
 func newRig(t *testing.T, limitSeconds int, llm *FakeConductor, stt *FakeTranscriber, synth FakeSynth) *rig {
+	return newRigWith(t, limitSeconds, llm, stt, synth, nil)
+}
+
+func newRigWith(t *testing.T, limitSeconds int, llm Conductor, stt *FakeTranscriber, synth FakeSynth, tune func(*Timing)) *rig {
 	hm, _ := interview.Lookup("hiring_manager")
 	plan, _ := interview.BuiltinPlan(hm, 15)
 	call := interview.Call{Session: interview.Session{ID: "s1", Round: "hiring_manager", Level: "mid", ChosenMinutes: 15, LimitSeconds: limitSeconds}, Plan: plan, ResumeContext: "Backend engineer"}
-	r := &rig{t: t, in: make(chan Inbound, 256), out: &collector{}, st: &store{}, llm: llm, stt: stt, done: make(chan string, 1)}
-	s := NewSession(call, r.in, r.out, Deps{NewVAD: func() VAD { return NewFakeVAD() }, STT: stt, TTS: synth, LLM: llm, Persist: r.st}, fast())
+	fc, _ := llm.(*FakeConductor)
+	r := &rig{t: t, in: make(chan Inbound, 256), out: &collector{}, st: &store{}, llm: fc, stt: stt, done: make(chan string, 1)}
+	tm := fast()
+	if tune != nil {
+		tune(&tm)
+	}
+	s := NewSession(call, r.in, r.out, Deps{NewVAD: func() VAD { return NewFakeVAD() }, STT: stt, TTS: synth, LLM: llm, Persist: r.st}, tm)
 	ctx, cancel := context.WithCancel(context.Background())
 	r.stop = cancel
 	t.Cleanup(cancel)
@@ -509,4 +518,170 @@ func TestConductorFallsBackToTheBackupModel(t *testing.T) {
 	if _, err := run(OpenRouterConductor{Primary: mk(broken.URL)}); err == nil {
 		t.Fatal("want an error")
 	}
+}
+
+// recorder remembers what the interviewer was told, and answers from a script of pieces.
+type recorder struct {
+	mu     sync.Mutex
+	inputs []TurnInput
+	pieces [][]string
+	n      int
+}
+
+func (r *recorder) Reply(ctx context.Context, in TurnInput, out func(string) error) (openrouter.Usage, error) {
+	r.mu.Lock()
+	r.inputs = append(r.inputs, in)
+	i := r.n
+	r.n++
+	r.mu.Unlock()
+	if i >= len(r.pieces) {
+		i = len(r.pieces) - 1
+	}
+	for _, p := range r.pieces[i] {
+		if err := out(p); err != nil {
+			return openrouter.Usage{}, err
+		}
+	}
+	return openrouter.Usage{Model: "rec"}, nil
+}
+
+func (r *recorder) seen(i int) TurnInput {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.inputs[i]
+}
+
+func (r *recorder) count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.inputs)
+}
+
+func boardScene(labels ...string) json.RawMessage {
+	var els []map[string]any
+	for i, l := range labels {
+		id := fmt.Sprintf("b%d", i)
+		els = append(els, map[string]any{"id": id, "type": "rectangle", "x": float64(i * 150), "y": 0.0, "width": 120.0, "height": 60.0},
+			map[string]any{"id": id + "t", "type": "text", "text": l, "containerId": id})
+	}
+	b, _ := json.Marshal(map[string]any{"elements": els})
+	return b
+}
+
+func TestWhiteboardReachesTheInterviewerAsTextAndOnlyWhenItChanged(t *testing.T) {
+	rec := &recorder{pieces: [][]string{{"Welcome."}, {"I see a client and a database."}, {"Good."}, {"Next."}}}
+	r := newRigWith(t, 900, rec, &FakeTranscriber{}, FakeSynth{}, nil)
+	r.wait("the opening", r.turns(1))
+	r.in <- Inbound{Frame: &Frame{Type: MsgTool, Name: "board"}}
+	r.in <- Inbound{Frame: &Frame{Type: MsgArtifact, Tool: "board", Version: 2, Content: boardScene("Client", "Postgres")}}
+	r.in <- Inbound{Frame: &Frame{Type: MsgArtifact, Tool: "board", Version: 1, Content: boardScene("OLD VERSION")}} // late: must not replace version 2
+	r.wait("saved", func() bool { return r.out.has(func(f Frame) bool { return f.Type == MsgSaved && f.Version == 2 }) })
+	time.Sleep(450 * time.Millisecond)
+	r.in <- Inbound{Frame: &Frame{Type: MsgText, Text: "Here is my design."}}
+	r.wait("the reply", func() bool { return rec.count() >= 2 })
+	sys := rec.seen(1).System
+	for _, want := range []string{`<candidate_work tool="board"`, "changed since your last turn", "- Client", "- Postgres", "I don't see it connected"} {
+		if !strings.Contains(sys, want) {
+			t.Errorf("the interviewer's instructions lack %q:\n%s", want, sys)
+		}
+	}
+	if strings.Contains(sys, "OLD VERSION") {
+		t.Error("an old snapshot replaced a newer one")
+	}
+	r.wait("the second reply", r.turns(3))
+	// Nothing changed since: the tool in use is still shown, marked unchanged; after switching away it is left out.
+	r.in <- Inbound{Frame: &Frame{Type: MsgTool, Name: "conversation"}}
+	r.in <- Inbound{Frame: &Frame{Type: MsgText, Text: "Anything else?"}}
+	r.wait("a third call", func() bool { return rec.count() >= 3 })
+	if strings.Contains(rec.seen(2).System, "<candidate_work tool=") {
+		t.Errorf("an unchanged tool that is not in use must not be repeated:\n%s", rec.seen(2).System)
+	}
+	r.st.mu.Lock()
+	defer r.st.mu.Unlock()
+	if r.st.arts["board"] != 2 {
+		t.Errorf("saved board version %d", r.st.arts["board"])
+	}
+}
+
+func TestAnUnreadableBoardIsRefusedAndNotStored(t *testing.T) {
+	r := newRig(t, 900, &FakeConductor{Script: []string{"Hi."}}, &FakeTranscriber{}, FakeSynth{})
+	r.wait("the opening", r.turns(1))
+	r.in <- Inbound{Frame: &Frame{Type: MsgArtifact, Tool: "board", Version: 1, Content: json.RawMessage(`{"elements": "nope"}`)}}
+	r.wait("refusal", func() bool {
+		return r.out.has(func(f Frame) bool { return f.Type == MsgError && f.Code == "board_rejected" })
+	})
+	r.in <- Inbound{Frame: &Frame{Type: MsgEnd}}
+	<-r.done
+	r.st.mu.Lock()
+	defer r.st.mu.Unlock()
+	if len(r.st.arts) != 0 {
+		t.Errorf("stored %v", r.st.arts)
+	}
+}
+
+func TestInterviewerSuggestsAToolButNeverSwitchesIt(t *testing.T) {
+	rec := &recorder{pieces: [][]string{{"Could you sketch that on the whiteboard? [[tool:board]]"}}}
+	r := newRigWith(t, 900, rec, &FakeTranscriber{}, FakeSynth{}, nil)
+	r.wait("a suggestion", func() bool {
+		return r.out.has(func(f Frame) bool { return f.Type == MsgSuggestTool && f.Name == "board" })
+	})
+	r.wait("the turn", r.turns(1))
+	if got := r.st.turnTexts()[0]; strings.Contains(got, "[[") || !strings.Contains(got, "sketch that") {
+		t.Errorf("the marker must not be spoken or stored: %q", got)
+	}
+}
+
+func TestStayingSilent(t *testing.T) {
+	rec := &recorder{pieces: [][]string{{"Welcome."}, {"<sil", "ent/>"}, {"Back with a question."}}}
+	r := newRigWith(t, 900, rec, &FakeTranscriber{}, FakeSynth{}, nil)
+	r.wait("the opening", r.turns(1))
+	r.in <- Inbound{Frame: &Frame{Type: MsgText, Text: "Let me work this through quietly."}}
+	r.wait("the silent turn", func() bool {
+		return rec.count() >= 2 && r.out.has(func(f Frame) bool { return f.Type == MsgEvent && f.Kind == "silent" })
+	})
+	time.Sleep(150 * time.Millisecond)
+	if got := r.st.turnTexts(); len(got) != 2 { // the interviewer's welcome and the candidate's line; nothing for the silence
+		t.Fatalf("a silent reply must store nothing: %q", got)
+	}
+	if r.out.audioFor(2) != 0 {
+		t.Error("something was spoken for a silent reply")
+	}
+	if s := r.out.states(); s[len(s)-1] != "listening" {
+		t.Errorf("the floor must go back to the candidate: %v", s)
+	}
+}
+
+func TestGentlePromptAfterLongQuietAndNotAgainSoon(t *testing.T) {
+	rec := &recorder{pieces: [][]string{{"Welcome."}, {"How is it going?"}}}
+	r := newRigWith(t, 900, rec, &FakeTranscriber{}, FakeSynth{}, func(tm *Timing) { tm.Nudge, tm.NudgeGap = 400*time.Millisecond, 900*time.Millisecond })
+	r.wait("the opening", r.turns(1))
+	r.wait("a prompt", func() bool { return rec.count() >= 2 })
+	if !strings.Contains(rec.seen(1).System, "quiet for a while") {
+		t.Errorf("the prompt turn must tell the model why:\n%s", rec.seen(1).System)
+	}
+	if strings.Contains(rec.seen(0).System, "quiet for a while") {
+		t.Error("the opening is not a prompt")
+	}
+	n := rec.count()
+	time.Sleep(500 * time.Millisecond)
+	if rec.count() != n {
+		t.Error("a second prompt came before the gap")
+	}
+}
+
+func TestWorkingAtAToolIsNotTheEndOfAnAnswer(t *testing.T) {
+	llm := &FakeConductor{Script: []string{"Hi.", "Thanks."}}
+	r := newRig(t, 900, llm, &FakeTranscriber{Script: []string{"So the first step is"}}, FakeSynth{})
+	r.wait("the opening", r.turns(1))
+	r.in <- Inbound{Frame: &Frame{Type: MsgTool, Name: "code"}}
+	r.speak(200*time.Millisecond, 450*time.Millisecond) // transcribed; the wait for an unfinished sentence is long anyway
+	// Edits keep arriving while they think: the answer stays open.
+	for i := 1; i <= 4; i++ {
+		r.in <- Inbound{Frame: &Frame{Type: MsgArtifact, Tool: "code", Version: i, Content: json.RawMessage(fmt.Sprintf(`{"language":"go","source":"line %d"}`, i))}}
+		time.Sleep(120 * time.Millisecond)
+	}
+	if len(r.st.turnTexts()) != 1 {
+		t.Fatalf("the interviewer replied while the candidate was still typing: %q", r.st.turnTexts())
+	}
+	r.wait("the reply once they stop", r.turns(3))
 }

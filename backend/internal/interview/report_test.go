@@ -125,26 +125,71 @@ func TestBuildReport(t *testing.T) {
 	plan, _ := BuiltinPlan(hm, 30)
 	sess := Session{Round: "hiring_manager", Level: "senior", ChosenMinutes: 30, UsedSeconds: 15 * 60}
 
-	short, err := BuildReport(context.Background(), sess, plan, turns()[:2], fakeAssessor{})
+	short, err := BuildReport(context.Background(), sess, plan, turns()[:2], fakeAssessor{}, Extra{})
 	_ = short
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, _ := BuildReport(context.Background(), sess, plan, []Turn{{Role: "candidate", Text: "Hello there."}}, fakeAssessor{err: errors.New("must not be called")})
+	r, _ := BuildReport(context.Background(), sess, plan, []Turn{{Role: "candidate", Text: "Hello there."}}, fakeAssessor{err: errors.New("must not be called")}, Extra{})
 	if !r.Short || r.Assessed || len(r.Scores) != 0 || !strings.Contains(r.Summary, "too short") {
 		t.Errorf("a talk under three minutes gets a short note, not scores: %+v", r)
 	}
 
-	r, err = BuildReport(context.Background(), sess, plan, turns(), fakeAssessor{a: Assessment{Summary: "Solid.", Worked: []Point{{Text: "n", Quote: "cut p99 latency from 800 ms to 120 ms"}}}})
+	r, err = BuildReport(context.Background(), sess, plan, turns(), fakeAssessor{a: Assessment{Summary: "Solid.", Worked: []Point{{Text: "n", Quote: "cut p99 latency from 800 ms to 120 ms"}}}}, Extra{})
 	if err != nil || !r.Assessed || r.Short || len(r.Scores) != 5 || !strings.Contains(r.Summary, "ended before 3 of its 6 parts") || r.Notice == "" {
 		t.Fatalf("%+v %v", r, err)
 	}
-	if _, err = BuildReport(context.Background(), sess, plan, turns(), fakeAssessor{err: errors.New("model down")}); err == nil {
+	if _, err = BuildReport(context.Background(), sess, plan, turns(), fakeAssessor{err: errors.New("model down")}, Extra{}); err == nil {
 		t.Error("a model failure must be an error so the worker can retry")
 	}
-	r, _ = BuildReport(context.Background(), sess, plan, turns(), nil)
+	r, _ = BuildReport(context.Background(), sess, plan, turns(), nil, Extra{})
 	if r.Assessed || r.Habits.AnswerCount != 2 || !strings.Contains(r.Summary, "only what could be counted") {
 		t.Errorf("no assessor: %+v", r)
+	}
+}
+
+func TestDesignReportMarksTheBoardAndDropsNotesAboutThingsNotOnIt(t *testing.T) {
+	hm, _ := Lookup("hld")
+	plan, _ := BuiltinPlan(hm, 30)
+	sess := Session{Round: "hld", Level: "senior", ChosenMinutes: 30, UsedSeconds: 30 * 60}
+	q, _ := QuestionByRef("hld", "url-shortener")
+	s := (&scene{}).box("c", 0, 0, "Client").box("g", 150, 0, "Order Service").box("d", 300, 0, "Postgres").arrow("1", "c", "g", "", "arrow").arrow("2", "g", "d", "", "arrow")
+	a := Assessment{Summary: "Reasonable.", Design: []DesignNote{
+		{Kind: "works", Component: "Postgres", Text: "A relational store fits the links and their owners."},
+		{Kind: "risky", Component: "Kafka", Text: "Kafka will lag."},                         // not on the board
+		{Kind: "missing", Text: "Nothing handles key collisions, which they said mattered."}, // missing needs no component
+		{Kind: "nonsense", Component: "Client", Text: "x"},
+	}}
+	turnsWithTalk := turns()
+	arts := []Artifact{{Tool: "board", Content: s.raw()}}
+	r, err := BuildReport(context.Background(), sess, plan, turnsWithTalk, fakeAssessor{a: a}, Extra{Question: q, Artifacts: arts})
+	if err != nil || r.Board == nil {
+		t.Fatalf("%v %+v", err, r.Board)
+	}
+	if len(r.Board.Notes) != 2 || r.Board.Notes[0].Component != "Postgres" || len(r.Board.Notes[0].ElementID) != 1 || r.Board.Notes[1].Kind != "missing" {
+		t.Fatalf("notes: %+v", r.Board.Notes)
+	}
+	// Markers count findings first, then notes, with no repeats.
+	seen := map[int]bool{}
+	for _, f := range r.Board.Findings {
+		seen[f.Number] = true
+	}
+	for _, n := range r.Board.Notes {
+		if seen[n.Number] || n.Number == 0 {
+			t.Errorf("marker %d repeats or is zero", n.Number)
+		}
+		seen[n.Number] = true
+	}
+	if len(r.Board.Findings) == 0 {
+		t.Error("the rules found nothing on a design with no cache or key generation")
+	}
+	if r.Dropped < 2 {
+		t.Errorf("dropped %d", r.Dropped)
+	}
+	// A short talk still gets the drawing checked.
+	short, _ := BuildReport(context.Background(), sess, plan, []Turn{{Role: "candidate", Text: "Hi"}}, nil, Extra{Question: q, Artifacts: arts})
+	if !short.Short || short.Board == nil {
+		t.Error("the checks of a board don't need a long talk")
 	}
 }
 

@@ -124,6 +124,34 @@ func TestRounds(t *testing.T) {
 	}
 }
 
+func TestEveryBuiltRoundHasPartsThatAddUpAndAreasToScore(t *testing.T) {
+	built := 0
+	for _, r := range All() {
+		if !r.Implemented() {
+			continue
+		}
+		built++
+		if len(r.Areas) < 5 || r.Style == "" {
+			t.Errorf("%s needs areas to score and a style", r.Key)
+		}
+		for _, l := range r.Lengths {
+			sum := 0
+			for _, p := range r.Parts[l] {
+				sum += p.Minutes
+				if p.Goal == "" {
+					t.Errorf("%s %d: part %q has no goal", r.Key, l, p.Name)
+				}
+			}
+			if sum != l {
+				t.Errorf("%s: parts for %d minutes add up to %d", r.Key, l, sum)
+			}
+		}
+	}
+	if built != 5 { // hr, hiring manager, hld, lld, ai engineer
+		t.Errorf("%d rounds are built", built)
+	}
+}
+
 func TestPlanPartAt(t *testing.T) {
 	hm, _ := Lookup("hiring_manager")
 	p, err := BuiltinPlan(hm, 30)

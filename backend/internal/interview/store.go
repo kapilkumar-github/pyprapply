@@ -43,17 +43,19 @@ type Session struct {
 	EndedAt       *time.Time `json:"endedAt"`
 	ReportStatus  string     `json:"reportStatus"`
 	CreatedAt     time.Time  `json:"createdAt"`
+	// ProblemRef says which question a design round asks. The question itself is public; what a good answer covers is not.
+	ProblemRef string `json:"-"`
 	// PlanReady says the question plan exists. Its content is never sent to the browser.
 	PlanReady bool `json:"planReady"`
 }
 
 const sessionCols = `id, resume_id, round, level, level_source, company, job_description, status, end_reason, chosen_minutes,
-	limit_seconds, used_seconds, started_at, ended_at, report_status, created_at, plan is not null`
+	limit_seconds, used_seconds, started_at, ended_at, report_status, created_at, plan is not null, problem_ref`
 
 func scanSession(row pgx.Row) (Session, error) {
 	var s Session
 	err := row.Scan(&s.ID, &s.ResumeID, &s.Round, &s.Level, &s.LevelSource, &s.Company, &s.JobDesc, &s.Status, &s.EndReason, &s.ChosenMinutes,
-		&s.LimitSeconds, &s.UsedSeconds, &s.StartedAt, &s.EndedAt, &s.ReportStatus, &s.CreatedAt, &s.PlanReady)
+		&s.LimitSeconds, &s.UsedSeconds, &s.StartedAt, &s.EndedAt, &s.ReportStatus, &s.CreatedAt, &s.PlanReady, &s.ProblemRef)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, ErrNotFound
 	}
@@ -71,16 +73,16 @@ func (s *Store) ResumeData(ctx context.Context, userID, resumeID string) (json.R
 }
 
 type NewSession struct {
-	UserID, ResumeID, Round, Level, LevelSource, Company, JobDescription, ResumeContext string
-	Minutes                                                                             int
+	UserID, ResumeID, Round, Level, LevelSource, Company, JobDescription, ResumeContext, ProblemRef string
+	Minutes                                                                                         int
 }
 
 func (s *Store) Create(ctx context.Context, n NewSession) (Session, error) {
 	return scanSession(s.DB.QueryRow(ctx, `
-		insert into interview_sessions (user_id, resume_id, round, level, level_source, company, job_description, resume_context, chosen_minutes)
-		select $1, r.id, $3, $4, $5, $6, $7, $8, $9 from resumes r where r.id = $2 and r.user_id = $1
+		insert into interview_sessions (user_id, resume_id, round, level, level_source, company, job_description, resume_context, chosen_minutes, problem_ref)
+		select $1, r.id, $3, $4, $5, $6, $7, $8, $9, $10 from resumes r where r.id = $2 and r.user_id = $1
 		returning `+sessionCols,
-		n.UserID, n.ResumeID, n.Round, n.Level, n.LevelSource, n.Company, n.JobDescription, n.ResumeContext, n.Minutes))
+		n.UserID, n.ResumeID, n.Round, n.Level, n.LevelSource, n.Company, n.JobDescription, n.ResumeContext, n.Minutes, n.ProblemRef))
 }
 
 func (s *Store) SetPlan(ctx context.Context, userID, id string, p Plan, model string) error {
@@ -227,6 +229,8 @@ type Call struct {
 	Plan          Plan
 	ResumeContext string
 	Resumed       bool
+	// Question is what a design round asks, with the parts only the interviewer may see.
+	Question Question
 }
 
 // LoadCall reads an interview for the live call and marks it live. The start time is set once, so a reconnect or a second tab
@@ -244,12 +248,15 @@ func (s *Store) LoadCall(ctx context.Context, userID, id string) (Call, error) {
 	}
 	err = s.DB.QueryRow(ctx, `select `+sessionCols+`, plan, resume_context from interview_sessions where id = $1 and user_id = $2`, id, userID).Scan(
 		&c.ID, &c.ResumeID, &c.Round, &c.Level, &c.LevelSource, &c.Company, &c.JobDesc, &c.Status, &c.EndReason, &c.ChosenMinutes,
-		&c.LimitSeconds, &c.UsedSeconds, &c.StartedAt, &c.EndedAt, &c.ReportStatus, &c.CreatedAt, &c.PlanReady, &plan, &c.ResumeContext)
+		&c.LimitSeconds, &c.UsedSeconds, &c.StartedAt, &c.EndedAt, &c.ReportStatus, &c.CreatedAt, &c.PlanReady, &c.ProblemRef, &plan, &c.ResumeContext)
 	if err != nil {
 		return c, err
 	}
 	if err := json.Unmarshal(plan, &c.Plan); err != nil {
 		return c, err
+	}
+	if c.ProblemRef != "" {
+		c.Question, _ = QuestionByRef(c.Round, c.ProblemRef)
 	}
 	return c, nil
 }
@@ -467,4 +474,22 @@ func (s *Store) Report(ctx context.Context, userID, id string) (json.RawMessage,
 		return nil, ErrNotFound
 	}
 	return r, err
+}
+
+// SeenQuestions are the questions a person has already had in a round, so the next one is different.
+func (s *Store) SeenQuestions(ctx context.Context, userID, round string) (map[string]bool, error) {
+	rows, err := s.DB.Query(ctx, `select distinct problem_ref from interview_sessions where user_id = $1 and round = $2 and problem_ref <> ''`, userID, round)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	seen := map[string]bool{}
+	for rows.Next() {
+		var ref string
+		if err := rows.Scan(&ref); err != nil {
+			return nil, err
+		}
+		seen[ref] = true
+	}
+	return seen, rows.Err()
 }
