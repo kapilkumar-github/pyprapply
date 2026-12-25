@@ -16,18 +16,13 @@ import (
 	"pypr/backend/internal/config"
 	"pypr/backend/internal/credits"
 	"pypr/backend/internal/db"
-	"pypr/backend/internal/design"
 	"pypr/backend/internal/email"
 	"pypr/backend/internal/interview"
-	"pypr/backend/internal/jobmatch"
-	"pypr/backend/internal/machine"
-	"pypr/backend/internal/mcq"
 	"pypr/backend/internal/openrouter"
 	"pypr/backend/internal/pdf"
 	"pypr/backend/internal/resumeparse"
 	"pypr/backend/internal/runner"
 	"pypr/backend/internal/server"
-	"pypr/backend/internal/workspace"
 )
 
 func main() {
@@ -75,31 +70,6 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	analyzer, err := jobmatch.New(cfg.AIProvider, cfg.OpenRouterKey, cfg.OpenRouterModels)
-	if err != nil {
-		return err
-	}
-	planner, err := workspace.NewPlanner(cfg.AIProvider, cfg.OpenRouterKey, cfg.OpenRouterModels)
-	if err != nil {
-		return err
-	}
-
-	tutor, err := mcq.NewGenerator(cfg.AIProvider, cfg.OpenRouterKey, cfg.OpenRouterModels)
-	if err != nil {
-		return err
-	}
-	if err := mcq.Sync(ctx, pool); err != nil {
-		return err
-	}
-
-	reviewer, err := machine.NewReviewer(cfg.AIProvider, cfg.OpenRouterKey, cfg.OpenRouterModels)
-	if err != nil {
-		return err
-	}
-	designAI, err := design.NewEvaluator(cfg.AIProvider, cfg.OpenRouterKey, cfg.OpenRouterModels)
-	if err != nil {
-		return err
-	}
 	var codeRunner runner.Runner // nil keeps the server-side languages off
 	if cfg.CodeRunner == "remote" {
 		codeRunner = runner.NewRemote(cfg.RunnerURL, cfg.RunnerToken)
@@ -132,7 +102,7 @@ func run(log *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           server.New(log, pool, authSvc, renderer, parser, analyzer, planner, tutor, codeRunner, reviewer, designAI, cfg.CookieSecure, cfg.AppURL, cfg.AdminCode, cfg.ExtensionIDs, interviewStore, interviewCfg, interviewPlanner, server.Features{Legacy: cfg.LegacyFeatures, RetiredOn: cfg.LegacyRetiredOn}),
+		Handler:           server.New(log, pool, authSvc, renderer, parser, codeRunner, cfg.CookieSecure, cfg.AppURL, cfg.AdminCode, cfg.ExtensionIDs, interviewStore, interviewCfg, interviewPlanner),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,

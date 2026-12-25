@@ -2,6 +2,8 @@
 
 A Manifest V3 extension in `extension/` that captures a job from an employer site into the Pypr tracker. Stack: WXT, React, TypeScript, Tailwind v4 (inside a Shadow DOM), Zod, `chrome.storage`, Vitest.
 
+**Status after decision D24:** the job tracker is gone, so the server routes this extension saved jobs to (`/api/ext/*` apart from the connection exchange) no longer exist and "Save to Pypr" fails. The connection exchange (`/api/ext/token`, the `/extension/connect` page, the `extension_codes` table) is still there. What the extension becomes next is the owner's call.
+
 ## What it does
 
 - **Panel.** A full-height overlay on the right of the page (not Chrome's side panel). A floating launcher shows on pages that match a saved job layout. The toolbar icon opens the panel on any page.

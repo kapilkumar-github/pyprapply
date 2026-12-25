@@ -28,7 +28,7 @@ func TestRealHarnessAndStdio(t *testing.T) {
 		Solution: map[string]string{"index.js": "class Counter { constructor() { this.value = 0 } inc() { this.value++ } async incLater() { await new Promise((r) => setTimeout(r, 10)); this.inc() } }"},
 		Tests:    counter,
 	}
-	if _, err := v.Verify(ctx, Spec{"node-js", KindMachine, "nodejs", RunnerServer}, js); err != nil {
+	if _, err := v.Verify(ctx, Spec{Topic: "node-js", Kind: KindMachine, Language: "nodejs", Runner: RunnerServer}, js); err != nil {
 		t.Errorf("nodejs: %v", err)
 	}
 	ts := Raw{
@@ -36,17 +36,17 @@ func TestRealHarnessAndStdio(t *testing.T) {
 		Solution: map[string]string{"index.ts": "class Counter { value: number = 0; inc(): void { this.value++ } async incLater(): Promise<void> { await new Promise<void>((r) => setTimeout(r, 10)); this.inc() } }"},
 		Tests:    counter,
 	}
-	if _, err := v.Verify(ctx, Spec{"typescript", KindMachine, "typescript", RunnerServer}, ts); err != nil {
+	if _, err := v.Verify(ctx, Spec{Topic: "typescript", Kind: KindMachine, Language: "typescript", Runner: RunnerServer}, ts); err != nil {
 		t.Errorf("typescript: %v", err)
 	}
 	bad := js
 	bad.Solution = map[string]string{"index.js": "class Counter { constructor() { this.value = 0 } inc() { while (true) {} } incLater() {} }"}
-	if _, err := v.Verify(ctx, Spec{"node-js", KindMachine, "nodejs", RunnerServer}, bad); err == nil {
+	if _, err := v.Verify(ctx, Spec{Topic: "node-js", Kind: KindMachine, Language: "nodejs", Runner: RunnerServer}, bad); err == nil {
 		t.Error("an infinite loop must fail verification")
 	}
 	syntax := js
 	syntax.Solution = map[string]string{"index.js": "class Counter { ("}
-	if _, err := v.Verify(ctx, Spec{"node-js", KindMachine, "nodejs", RunnerServer}, syntax); err == nil {
+	if _, err := v.Verify(ctx, Spec{Topic: "node-js", Kind: KindMachine, Language: "nodejs", Runner: RunnerServer}, syntax); err == nil {
 		t.Error("a syntax error must fail verification")
 	}
 

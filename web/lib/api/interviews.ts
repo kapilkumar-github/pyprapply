@@ -204,13 +204,6 @@ export function useCredits() {
   })
 }
 
-export type Features = { legacy: boolean; retiredOn: string; hasLegacyData: boolean }
-
-/** Which parts of the product are open. People with data in the retired parts are told, and can download it. */
-export function useFeatures() {
-  return useQuery({ queryKey: ["features"] as const, queryFn: () => api<Features>("/features"), staleTime: 5 * 60_000 })
-}
-
 /** The timed events of a finished interview, for the engine room replay. */
 export function useInterviewEvents(id: string, enabled: boolean) {
   return useQuery({

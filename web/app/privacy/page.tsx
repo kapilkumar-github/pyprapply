@@ -54,7 +54,7 @@ export default function PrivacyPage() {
         <Section title="What the website handles">
           <ul>
             <li><strong>Account:</strong> name, email address, and a hashed password.</li>
-            <li><strong>Content you add:</strong> resumes, tracked jobs and notes, interview-practice answers, design boards, and mock interviews (the transcript, your notes, and the written feedback).</li>
+            <li><strong>Content you add:</strong> resumes, and mock interviews (the transcript, your notes, and the written feedback).</li>
             <li><strong>Sessions:</strong> a session cookie or extension token to keep you signed in.</li>
           </ul>
         </Section>
@@ -75,13 +75,13 @@ export default function PrivacyPage() {
           <ul>
             <li><strong>Database hosting</strong> (PostgreSQL) stores your account and content.</li>
             <li><strong>Email delivery</strong> (Resend) receives your email address to send verification and password-reset messages.</li>
-            <li><strong>AI features</strong> (via OpenRouter): when you use a feature such as resume parsing, job matching, or answer review, the text needed for that request, for example resume or job text, is sent to a language model. Nothing is sent unless you use such a feature.</li>
+            <li><strong>AI features</strong> (via OpenRouter): when you use a feature such as resume parsing or a mock interview, the text needed for that request, for example resume or job description text, is sent to a language model. Nothing is sent unless you use such a feature.</li>
           </ul>
           <p>We do not sell or rent personal data, and we do not share it for advertising.</p>
         </Section>
 
         <Section title="How long we keep it and your choices">
-          <p>Account content stays until you delete it or ask us to delete your account. You can delete resumes, jobs, and boards inside the app. Removing the extension deletes everything it stored in your browser. To have your account and data erased, contact us using the link below.</p>
+          <p>Account content stays until you delete it or ask us to delete your account. You can delete resumes and interviews inside the app. Removing the extension deletes everything it stored in your browser. To have your account and data erased, contact us using the link below.</p>
         </Section>
 
         <Section title="Security">

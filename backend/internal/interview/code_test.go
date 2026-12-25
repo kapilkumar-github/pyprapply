@@ -41,9 +41,6 @@ func (fakeLangs) Languages(context.Context) ([]string, error) {
 func seedDSA(t *testing.T, e *env, difficulty string) string {
 	ctx := context.Background()
 	key := fmt.Sprintf("t-%d", time.Now().UnixNano())
-	if _, err := e.pool.Exec(ctx, `insert into mcq_topics (key, name, area, position) values ($1, 'T', 'dsa', 0) on conflict do nothing`, key); err != nil {
-		t.Fatal(err)
-	}
 	tests, _ := json.Marshal([]map[string]any{
 		{"name": "small", "input": "1 2\n", "expected": "3", "hidden": false},
 		{"name": "negative", "input": "-5 2\n", "expected": "-3", "hidden": false},

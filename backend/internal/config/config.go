@@ -46,10 +46,6 @@ type Config struct {
 	InterviewDailyBudget float64 // USD a day for free interviews; 0 turns the limit off
 	InterviewMaxPriceIn  float64 // USD per million prompt tokens: the price ceiling sent to OpenRouter
 	InterviewMaxPriceOut float64
-	// LegacyFeatures keeps workspaces, the job tracker and job match open. False stops writes to them (PRD section 13.3).
-	LegacyFeatures bool
-	// LegacyRetiredOn is shown in the notice to people who have data in the retired features, for example "2027-02-01".
-	LegacyRetiredOn string
 	// ExtensionIDs are the browser extension IDs allowed to connect to an account (EXTENSION_IDS, comma separated).
 	ExtensionIDs []string
 }
@@ -128,12 +124,6 @@ func Load() (Config, error) {
 		}
 		*n.dst = v
 	}
-	legacy, err := strconv.ParseBool(envOr("LEGACY_FEATURES", "true"))
-	if err != nil {
-		return c, errors.New("LEGACY_FEATURES must be true or false")
-	}
-	c.LegacyFeatures = legacy
-	c.LegacyRetiredOn = os.Getenv("LEGACY_RETIRED_ON")
 	c.OpenRouterKey = os.Getenv("OPENROUTER_API_KEY")
 	for _, m := range strings.Split(os.Getenv("OPENROUTER_MODELS"), ",") {
 		if m = strings.TrimSpace(m); m != "" {

@@ -133,7 +133,7 @@ What exists now. The hiring manager round, 15 or 30 minutes, with the whole path
 - `resumetext.go`: the resume as the interviewer sees it. Contact details, links and anything marked hidden never leave the server, and emails, phone numbers and links in free text are removed.
 - `plan.go`: the parts of an interview and their minutes come from the round, never from a model. A model (if a key is set) only adds topics to dig into and what a strong answer shows. On any failure the built-in plan is used, so an interview always starts.
 - `store.go`, `handler.go`: every query is scoped to the signed-in user, and someone else's interview reads as 404, including its events. A one-time ticket (60 seconds, only its hash stored) opens the live call.
-- Migration `00016`: sessions, turns, tool snapshots, events and tickets, all behind row level security like the other tables.
+- Migration `00017` (it was `00016` until the production database turned out to have a different `00016_feedback` applied; later interview migrations moved up with it): sessions, turns, tool snapshots, events and tickets, all behind row level security like the other tables.
 
 **Voice service** (`backend/cmd/voice`, `backend/internal/voice`)
 
@@ -216,3 +216,16 @@ Java and Go ran in the hostile-test container. On the development machine only P
 Checked in a real browser in light and dark at 1440 px and 390 px, and with reduced motion: no console errors, no requests to other sites. A walk-through is recorded in both themes (`.webm`, kept outside the repository).
 
 Not done: the owner's sign-off on the recording, and the optional third-party motion skills from section 12.4 of the PRD (I judged the work by hand against `design.md` and the browser runs instead of installing code from the internet). On a phone the whiteboard shares the screen with the interviewer's panel and gets about half of it; it scrolls, but a dedicated phone layout would be better. The tour's highlight still animates position and size (it is a small overlay that isn't during a call). Landing page hero text still uses the existing gradient headline.
+
+## Slice 8: removing the old features
+
+Decision: workspaces, practice tests, coding practice, machine coding practice, design boards, the job tracker and job match are deleted together with their data. No hide step, no notice and no export, because nobody used them.
+
+What went:
+- Backend: `internal/workspace`, `tracker`, `jobmatch`, `design`, `mcq`, `export`, `cmd/kbgen`, the practice handlers in `codeprob` and `machine`, the `LEGACY_FEATURES` setting and `/api/features`.
+- Web: the workspace, job tracker, job match, test, code, machine and design pages and components, the legacy notice, "Job keyword match" in the builder's Check panel, the "Prepare for a role" links, the React Flow dependency, and the landing page conditions.
+- Data: migration `00021_remove_legacy.sql` drops the 24 tables and one function. It cannot be reversed: its down step stops with an error. `code_problems.topic_key` loses its foreign key and stays as text.
+
+What stays: resumes, the interview tables, the credit tables, `code_problems` and `mc_problems` (the banks that coding rounds use), the extension connection (`extension_codes`, `/api/ext/token`) and `internal/jobs` (resume import).
+
+How it was checked: the production database was dumped read-only, restored into a fresh Postgres, every table's row count matched, and migrations 00017 to 00021 were applied to a copy of that restore. Users, resumes, versions, sessions, downloads and feedback had the same counts afterwards.

@@ -6,8 +6,6 @@ import {
   CloudCheck,
   Eye,
   FileText,
-  GraduationCap,
-  SquareKanban,
   Upload,
   type LucideIcon,
 } from "lucide-react"
@@ -95,9 +93,8 @@ const operations: ResumeMockData = {
   skills: ["Platform", "CI/CD", "Hiring", "Observability"],
 }
 
-// Read when the site is built, as the feature settings are everywhere else: rebuild to change them. While LEGACY_FEATURES is not "false" the page
-// describes the whole product; INTERVIEWS_PUBLIC="true" says the mock interviews are open to everyone rather than "coming soon".
-const legacy = process.env.LEGACY_FEATURES !== "false"
+// Read when the site is built, as the feature settings are everywhere else: rebuild to change it.
+// INTERVIEWS_PUBLIC="true" says the mock interviews are open to everyone rather than "coming soon".
 const interviewsLive = process.env.INTERVIEWS_PUBLIC === "true"
 
 const highlights = ["Free to start", "ATS-friendly templates", "Light and dark themes"]
@@ -110,11 +107,6 @@ const features: { icon: LucideIcon; title: string; description: string; subtext?
     subtext: "Upload your existing resume (PDF or Word) and AI fills in every section.",
   },
   {
-    icon: GraduationCap,
-    title: "Interview prep",
-    description: "Study material tailored to your profession. Starting with Software Engineer.",
-  },
-  {
     icon: BotMessageSquare,
     title: "AI mock interview",
     description: interviewsLive
@@ -122,23 +114,9 @@ const features: { icon: LucideIcon; title: string; description: string; subtext?
       : "Practice realistic interviews and get structured feedback on every answer.",
     soon: !interviewsLive,
   },
-  {
-    icon: SquareKanban,
-    title: "Job tracker",
-    description: "Keep every application, contact and deadline on one board.",
-    soon: true,
-  },
-].filter((f) => legacy || (f.title !== "Interview prep" && f.title !== "Job tracker"))
+]
 
 const rounds = ["Hiring manager", "HR", "System design", "Class design", "DSA", "Machine coding", "AI engineer"]
-
-const professions = [
-  { name: "Software Engineer", live: true },
-  { name: "Product Manager" },
-  { name: "Data Scientist" },
-  { name: "Designer" },
-  { name: "Engineering Manager" },
-]
 
 function FloatingChip({
   icon: Icon,
@@ -189,7 +167,7 @@ export default function LandingPage() {
         <section className="mx-auto flex max-w-7xl flex-col items-center px-6 pt-14 pb-24 text-center lg:px-12 lg:pt-20">
           <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-primary/25 bg-card px-4 py-1.5 shadow-xs">
             <span className="size-2 animate-pulse rounded-full bg-primary" />
-            <span className="text-xs font-bold text-accent-foreground">{legacy ? "Resume builder + interview prep" : "Resume builder + mock interviews"}</span>
+            <span className="text-xs font-bold text-accent-foreground">Resume builder + mock interviews</span>
           </div>
 
           <h1 className="mb-6 max-w-5xl text-4xl leading-[1.1] font-extrabold tracking-tight sm:text-5xl">
@@ -199,9 +177,7 @@ export default function LandingPage() {
             </span>
           </h1>
           <p className="mb-10 max-w-2xl text-base leading-relaxed text-muted-foreground">
-            {legacy
-              ? "A focused resume builder made for recruiter screens, with interview prep tailored to your profession."
-              : "A focused resume builder made for recruiter screens, and spoken mock interviews that give feedback on your own words."}
+            A focused resume builder made for recruiter screens, and spoken mock interviews that give feedback on your own words.
           </p>
 
           <div className="mb-5 flex w-full max-w-md flex-col items-center justify-center gap-3 sm:max-w-none sm:flex-row">
@@ -247,26 +223,6 @@ export default function LandingPage() {
             </div>
           </div>
 
-          {legacy && (
-          <div className="flex w-full max-w-4xl flex-col items-center pt-12">
-            <p className="mb-5 text-[11px] font-bold tracking-widest text-muted-foreground uppercase">
-              Interview prep tailored to your profession
-            </p>
-            <ul className="flex flex-wrap items-center justify-center gap-2">
-              {professions.map((p) => (
-                <li key={p.name}>
-                  <Badge
-                    variant={p.live ? "default" : "outline"}
-                    className={p.live ? "h-7 px-3" : "h-7 px-3 text-muted-foreground"}
-                  >
-                    {p.name}
-                    {!p.live && <span className="text-[10px] font-normal">· soon</span>}
-                  </Badge>
-                </li>
-              ))}
-            </ul>
-          </div>
-          )}
         </section>
 
         {interviewsLive && (
@@ -300,7 +256,7 @@ export default function LandingPage() {
           </section>
         )}
 
-        <section className={`mx-auto grid max-w-7xl gap-4 px-6 pb-24 sm:grid-cols-2 lg:px-12 ${features.length === 2 ? "lg:grid-cols-2" : features.length === 3 ? "lg:grid-cols-3" : "lg:grid-cols-4"}`}>
+        <section className={`mx-auto grid max-w-7xl gap-4 px-6 pb-24 sm:grid-cols-2 lg:px-12 lg:grid-cols-2`}>
           {features.map((f) => (
             <Card key={f.title} className="shadow-xs">
               <CardHeader className="gap-3">
