@@ -304,6 +304,13 @@ func (c *capped) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// onFull sets what to do when the output limit is reached. It is set before the program starts, but the output goroutines read it under the lock.
+func (c *capped) onFull(f func()) {
+	c.mu.Lock()
+	c.stop = f
+	c.mu.Unlock()
+}
+
 func (c *capped) String() string { c.mu.Lock(); defer c.mu.Unlock(); return c.buf.String() }
 func (c *capped) Over() bool     { c.mu.Lock(); defer c.mu.Unlock(); return c.over }
 
@@ -343,15 +350,22 @@ func (s *Sandbox) exec(ctx context.Context, dir string, uid int, lim Limits, lan
 	if err := cmd.Start(); err != nil {
 		return Result{Verdict: RuntimeError, Stderr: "could not start: " + err.Error()}
 	}
-	var killed sync.Once
+	// Several things can stop a program at once (the timer, the output cap, the watchdog): the first reason wins, and it is read under the lock.
+	var reasonMu sync.Mutex
 	reason := ""
 	kill := func(why string) {
-		killed.Do(func() {
+		reasonMu.Lock()
+		first := reason == ""
+		if first {
 			reason = why
+		}
+		reasonMu.Unlock()
+		if first {
 			killAll(cmd.Process.Pid, uid)
-		})
+		}
 	}
-	stdout.stop, stderr.stop = func() { kill(OutputLimit) }, func() { kill(OutputLimit) }
+	stdout.onFull(func() { kill(OutputLimit) })
+	stderr.onFull(func() { kill(OutputLimit) })
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 
@@ -389,17 +403,20 @@ loop:
 		}
 	}
 	killAll(cmd.Process.Pid, uid) // anything the program left behind
+	reasonMu.Lock()
+	why := reason
+	reasonMu.Unlock()
 	res := Result{Stdout: stdout.String(), Stderr: cleanStderr(stderr.String()), TimeMs: int(time.Since(start).Milliseconds())}
 	switch {
-	case strings.HasPrefix(reason, RuntimeError):
-		res.Verdict, res.Stderr = RuntimeError, strings.TrimPrefix(reason, RuntimeError+":")
-	case reason == TimeLimit:
+	case strings.HasPrefix(why, RuntimeError):
+		res.Verdict, res.Stderr = RuntimeError, strings.TrimPrefix(why, RuntimeError+":")
+	case why == TimeLimit:
 		res.Verdict = TimeLimit
-	case reason == MemoryLimit:
+	case why == MemoryLimit:
 		res.Verdict, res.Stderr = MemoryLimit, "The program used too much memory."
-	case reason == OutputLimit:
+	case why == OutputLimit:
 		res.Verdict, res.Stderr = OutputLimit, "The program printed too much."
-	case reason == "cancelled":
+	case why == "cancelled":
 		res.Verdict = RuntimeError
 	case waitErr == nil:
 		res.Verdict = Ran

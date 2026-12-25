@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"testing"
 	"time"
@@ -22,6 +23,32 @@ import (
 )
 
 // These tests need a disposable Postgres: TEST_DATABASE_URL=postgres://… go test ./internal/interview
+// TestMain gives this package its own database: the tests clear and fill the problem banks, and other packages' tests share the server.
+func TestMain(m *testing.M) {
+	base := os.Getenv("TEST_DATABASE_URL")
+	if base == "" {
+		os.Exit(m.Run())
+	}
+	ctx := context.Background()
+	admin, err := pgxpool.New(ctx, base)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	name := fmt.Sprintf("interview_test_%d", time.Now().UnixNano())
+	if _, err := admin.Exec(ctx, `create database `+name); err != nil {
+		fmt.Fprintln(os.Stderr, "create database:", err)
+		os.Exit(1)
+	}
+	u, _ := url.Parse(base)
+	u.Path = "/" + name
+	os.Setenv("TEST_DATABASE_URL", u.String())
+	code := m.Run()
+	_, _ = admin.Exec(ctx, `drop database if exists `+name+` with (force)`)
+	admin.Close()
+	os.Exit(code)
+}
+
 type env struct {
 	t     *testing.T
 	srv   *httptest.Server
