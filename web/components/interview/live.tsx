@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { startTransition, useCallback, useEffect, useRef, useState, ViewTransition } from "react"
 import { Activity, AlertTriangle, ArrowLeft, Code2, MessagesSquare, NotebookPen, PenTool, WifiOff } from "lucide-react"
 import { toast } from "sonner"
 
@@ -67,8 +67,11 @@ export function Live({
   const { session } = detail
 
   const open = (t: Tool) => {
-    setTool(t)
-    setOpened((o) => new Set(o).add(t))
+    // A transition, so the rail's highlight slides and the interviewer moves to its new place as one object. The tool itself appears at once.
+    startTransition(() => {
+      setTool(t)
+      setOpened((o) => new Set(o).add(t))
+    })
     call.tool(t)
     if (state.suggested === t) call.dismissSuggestion()
   }
@@ -88,7 +91,7 @@ export function Live({
 
   return (
     <div className="flex h-dvh flex-col bg-background">
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b bg-card px-3 sm:px-4">
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b bg-card px-3 motion-safe:animate-in motion-safe:duration-(--dur-slow) motion-safe:fade-in-0 motion-safe:slide-in-from-top-2 sm:px-4">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button type="button" variant="ghost" size="icon" aria-label="Leave the interview" onClick={() => setLeaving(true)}>
@@ -133,7 +136,12 @@ export function Live({
           {TOOLS.map((t) => (
             <Tooltip key={t.id}>
               <TooltipTrigger asChild>
-                <Button type="button" size="icon" variant={tool === t.id ? "secondary" : "ghost"} aria-label={t.label} aria-pressed={tool === t.id} onClick={() => open(t.id)} className="relative">
+                <Button type="button" size="icon" variant="ghost" aria-label={t.label} aria-pressed={tool === t.id} onClick={() => open(t.id)} className={cn("relative", tool === t.id && "bg-secondary text-secondary-foreground")}>
+                  {tool === t.id && (
+                    <ViewTransition name="rail-pick" share="pick" default="none">
+                      <span aria-hidden className="absolute inset-0 rounded-md ring-1 ring-primary/40" />
+                    </ViewTransition>
+                  )}
                   {t.icon}
                   {state.suggested === t.id && tool !== t.id && (
                     <span aria-hidden className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-primary ring-2 ring-card motion-safe:animate-pulse" />
@@ -153,7 +161,7 @@ export function Live({
         {tool === "conversation" && (
           <main className="relative flex min-h-0 flex-1 flex-col items-center justify-between gap-4 overflow-hidden px-4 py-6">
             <div className="flex flex-1 flex-col items-center justify-center gap-8">
-              <Presence call={call} phase={state.phase} />
+              <Presence call={call} phase={state.phase} transitionName="interviewer" />
               <Captions lines={state.lines} className="max-h-[28vh] w-full max-w-2xl" />
             </div>
             <div className="w-full max-w-2xl space-y-3">
@@ -185,7 +193,7 @@ export function Live({
             </main>
             <aside className="flex shrink-0 flex-col gap-4 border-t bg-card p-4 md:max-h-full md:w-80 md:overflow-y-auto md:border-t-0 md:border-l">
               <div className="flex items-center gap-4">
-                <Presence call={call} phase={state.phase} size="sm" />
+                <Presence call={call} phase={state.phase} size="sm" transitionName="interviewer" />
               </div>
               <Captions lines={state.lines} compact className="min-h-0 flex-1" />
               <ErrorLine state={state} call={call} />

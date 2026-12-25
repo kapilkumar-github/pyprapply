@@ -95,7 +95,7 @@ export function Tour({ round, minutes, onClose }: { round: string; minutes: numb
         </main>
       </div>
 
-      {box && <div className="pointer-events-none fixed rounded-xl ring-2 ring-primary ring-offset-2 ring-offset-background transition-all duration-200" style={{ top: box.top - 4, left: box.left - 4, width: box.width + 8, height: box.height + 8 }} />}
+      {box && <div className="pointer-events-none fixed rounded-xl ring-2 ring-primary ring-offset-2 ring-offset-background transition-all duration-(--dur-base) ease-(--ease-move) motion-reduce:transition-none" style={{ top: box.top - 4, left: box.left - 4, width: box.width + 8, height: box.height + 8 }} />}
       <div ref={card} tabIndex={-1} style={style} className="fixed z-10 w-80 space-y-3 rounded-xl border bg-popover p-4 text-popover-foreground shadow-lg outline-none" role="group" aria-live="polite">
         <p className="text-xs text-muted-foreground">Step {i + 1} of {STEPS.length}</p>
         <h2 className="text-sm font-bold">{step.title}</h2>

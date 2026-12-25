@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { startTransition, useMemo, useState, ViewTransition } from "react"
 import { useRouter } from "next/navigation"
 import { Check, Clock, LoaderCircle } from "lucide-react"
 import { toast } from "sonner"
@@ -180,14 +180,22 @@ function StartForm({ onClose, presetResume }: { onClose: () => void; presetResum
                       aria-checked={on}
                       disabled={!r.available}
                       onClick={() => {
-                        setRound(r.key)
-                        setMinutes(0)
+                        // A transition: the highlight slides from the old card to the new one while the length and level update in place.
+                        startTransition(() => {
+                          setRound(r.key)
+                          setMinutes(0)
+                        })
                       }}
                       className={cn(
-                        "flex w-full items-start gap-3 rounded-lg border bg-card px-3 py-2.5 text-left transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-card",
-                        on && "border-primary bg-accent hover:bg-accent",
+                        "relative isolate flex w-full items-start gap-3 rounded-lg border bg-card px-3 py-2.5 text-left transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-card",
+                        on && "border-transparent bg-accent hover:bg-accent",
                       )}
                     >
+                      {on && (
+                        <ViewTransition name="round-pick" share="pick" default="none">
+                          <span aria-hidden className="absolute -inset-px rounded-lg border border-primary" />
+                        </ViewTransition>
+                      )}
                       <span
                         aria-hidden
                         className={cn("mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border", on ? "border-primary bg-primary text-primary-foreground" : "border-input")}

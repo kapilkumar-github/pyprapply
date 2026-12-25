@@ -159,6 +159,32 @@ allowed there and only there. Templates share `ResumeSections`; a new template s
   mount: `value` seeds it once; change its `key` to load different content.
 - Content typography comes from the `.rich-text` class in `globals.css`.
 
+## Motion
+
+Motion explains: where something came from, what changed, or that the system heard you. If it does none of these, leave it out.
+
+Tokens (`web/app/globals.css`, `@theme static`). Use these and nothing else:
+
+| Token | Value | Use |
+|---|---|---|
+| `--ease-enter` | `cubic-bezier(0.22, 1, 0.36, 1)` | Things arriving: fades, slides, bars drawing |
+| `--ease-move` | `cubic-bezier(0.65, 0, 0.35, 1)` | Things moving between places: shared highlights, the carried interviewer |
+| `--dur-fast` | 150 ms | Controls responding |
+| `--dur-base` | 220 ms | Most transitions, view transitions that slide a highlight |
+| `--dur-slow` | 400 ms | Rare moments: entering an interview, a report's scores, the carried interviewer |
+
+In Tailwind: `duration-(--dur-base)`, `ease-(--ease-move)`, `motion-safe:animate-in motion-safe:fade-in-0`.
+
+Rules:
+1. Animate `transform` and `opacity` only. Audio comes first: if frames drop during a call, simplify the animation.
+2. Controls respond in 150 to 250 ms. Longer sequences are for rare moments.
+3. Everything can be interrupted. Nothing blocks a click, and quick switching never jumps or replays.
+4. Only real signals move things: the interviewer's shape follows the actual sound, the engine room follows actual events.
+5. Reduced motion keeps fades and removes movement. CSS animations sit behind `motion-safe:` or `prefers-reduced-motion: no-preference`; view transitions have their group animation turned off globally.
+6. Don't animate typing, code, canvas edits, keyboard-triggered actions or a ticking timer.
+
+Shared elements use React's `<ViewTransition>` with `default="none"` and a `share` class (`pick` or `carry`, styled in `globals.css`), and the state change goes in `startTransition`, because plain `setState` doesn't trigger them. The page root never crossfades (`::view-transition-old(root)` is off), so content that should appear at once still does. Name each element once per screen. Examples: the highlight on the round picker (`round-pick`) and on the interview tool rail (`rail-pick`), and the interviewer's shape (`interviewer`) carried from the preparation screen to the call and from centre stage to the side column.
+
 ## Patterns
 
 - **Forms:** `FieldGroup` > `Field` > `FieldLabel` + control + `FieldDescription`/`FieldError`.

@@ -199,3 +199,20 @@ Known console noise: Excalidraw still listens for `unload`, which Chrome reports
 - The browser run (Chromium, a real runner container with no internet) covers choosing a language, a wrong answer, a right answer, a submit that checks hidden tests without showing them, a C++ compile error, and the report.
 
 Java and Go ran in the hostile-test container. On the development machine only Python, Node, TypeScript, C++ and Go are installed, so Java is covered by that container run and not by the ordinary `go test`.
+
+## Slice 6: motion and polish
+
+- **Motion tokens** are in `web/app/globals.css` (two curves, three durations) and documented in `design.md` under "Motion", with the rules: transform and opacity only, everything interruptible, only real signals move things, reduced motion keeps fades and removes movement.
+- **Shared elements use React's `<ViewTransition>`** (no config and no animation library in Next 16 / React 19.3; browsers without support just skip the animation). Each one is named once per screen, has `default="none"`, and its state change runs in `startTransition`, because a plain `setState` doesn't start one:
+  - the highlight on the round picker slides between cards, while length and level update in place;
+  - the highlight on the tool rail slides to the tool just chosen, and the interviewer's shape moves from centre stage to the side column as one object, while the tool itself appears at once (the page root is set not to crossfade);
+  - the small shape beside the title on the preparation screen becomes the interviewer when the call screen opens. The screen opens as a transition once the call is really live: the page waits for the server's "ready" first, because a screen that fills in later arrives outside a transition and can't be animated into.
+- **CSS only, behind `motion-safe`:** captions fade in as lines arrive and darken as they are confirmed, without moving lines already being read; test results settle in one after another and a fully passing submit gets one ring; the engine room's pulse runs along the arrow into the stage that a real event made active, and a reply's timing bar draws when it first appears; the call header slides in when the clock starts; a report's score bars draw in and then the quotes appear, **once per device** (a second visit shows everything at once).
+- **Nothing blocks a click:** `::view-transition { pointer-events: none }`. A browser run switched tools nine times in under half a second and ended on the last one, with a single interviewer shape on the page.
+- A first version used a filled highlight for the moving element, and the browser run showed it painting over the card's text while it moved (a shared element is drawn above the page). The moving part is now an outline and the fill changes at once.
+- Reduced motion: view-transition groups don't animate, CSS animations aren't applied, and the interviewer's shape keeps no movement (checked: no animation running).
+- **Landing page:** a section about the mock interviews, and the feature cards, hero text and profession strip follow two settings read when the site is built: `LEGACY_FEATURES` (not `false` keeps the page as it was) and `INTERVIEWS_PUBLIC=true` (turns "Coming soon" into the real description and shows the section). Rebuild the site to change them.
+
+Checked in a real browser in light and dark at 1440 px and 390 px, and with reduced motion: no console errors, no requests to other sites. A walk-through is recorded in both themes (`.webm`, kept outside the repository).
+
+Not done: the owner's sign-off on the recording, and the optional third-party motion skills from section 12.4 of the PRD (I judged the work by hand against `design.md` and the browser runs instead of installing code from the internet). On a phone the whiteboard shares the screen with the interviewer's panel and gets about half of it; it scrolls, but a dedicated phone layout would be better. The tour's highlight still animates position and size (it is a small overlay that isn't during a call). Landing page hero text still uses the existing gradient headline.

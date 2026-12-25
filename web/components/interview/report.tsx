@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { ArrowLeft, ChevronDown, LoaderCircle, RotateCcw, Trash2 } from "lucide-react"
@@ -156,7 +156,7 @@ function Body({ detail }: { detail: InterviewDetail }) {
           }
         />
       ) : report ? (
-        <ReportBody report={report} />
+        <ReportBody id={session.id} report={report} />
       ) : (
         <p className="rounded-xl border border-dashed bg-card px-4 py-8 text-center text-sm text-muted-foreground">There is no feedback for this interview.</p>
       )}
@@ -221,7 +221,26 @@ function Body({ detail }: { detail: InterviewDetail }) {
   )
 }
 
-function ReportBody({ report: raw }: { report: Report }) {
+/** True the first time this report is opened on this device, so the scores draw in once and a second visit shows everything at once. */
+function useFirstView(id: string) {
+  const key = `pypr.report.seen.${id}`
+  const [first] = useState(() => {
+    try {
+      return window.localStorage.getItem(key) === null
+    } catch {
+      return false
+    }
+  })
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(key, "1")
+    } catch {}
+  }, [key])
+  return first
+}
+
+function ReportBody({ id, report: raw }: { id: string; report: Report }) {
+  const first = useFirstView(id)
   // Older reports may hold nulls where a list is empty.
   const report: Report = { ...raw, scores: raw.scores ?? [], worked: raw.worked ?? [], improve: raw.improve ?? [], practise: raw.practise ?? [], coverage: raw.coverage ?? [] }
   return (
@@ -236,7 +255,7 @@ function ReportBody({ report: raw }: { report: Report }) {
 
       {report.short ? null : (
         <>
-          {report.assessed && <Scores scores={report.scores} />}
+          {report.assessed && <Scores scores={report.scores} animate={first} />}
           {report.worked.length > 0 && <Points title="What worked" items={report.worked} />}
           {report.improve.length > 0 && <Points title="What to improve" items={report.improve} />}
           {report.tighter && (
@@ -275,12 +294,12 @@ function ReportBody({ report: raw }: { report: Report }) {
   )
 }
 
-function Scores({ scores }: { scores: Score[] }) {
+function Scores({ scores, animate }: { scores: Score[]; animate: boolean }) {
   return (
     <section className="space-y-2">
       <h2 className="text-sm font-semibold">How you did, for this level</h2>
       <ul className="divide-y rounded-xl border bg-card shadow-xs">
-        {scores.map((s) => (
+        {scores.map((s, row) => (
           <li key={s.area} className="space-y-1 px-4 py-3">
             <div className="flex items-center justify-between gap-3">
               <span className="text-sm font-medium">{s.area}</span>
@@ -290,14 +309,18 @@ function Scores({ scores }: { scores: Score[] }) {
                 <span className="flex items-center gap-2" role="img" aria-label={`${s.score} out of 5`}>
                   <span className="flex gap-0.5" aria-hidden>
                     {[1, 2, 3, 4, 5].map((n) => (
-                      <span key={n} className={cn("h-1.5 w-5 rounded-full", n <= s.score! ? "bg-primary" : "bg-muted")} />
+                      <span key={n} className={cn("h-1.5 w-5 rounded-full", n <= s.score! ? "bg-primary" : "bg-muted", animate && n <= s.score! && "bar-draw")} style={{ "--i": row * 2 + n } as React.CSSProperties} />
                     ))}
                   </span>
                   <span className="text-xs font-semibold tabular-nums">{s.score}/5</span>
                 </span>
               )}
             </div>
-            {s.score !== null && s.evidence && <p className="text-sm text-muted-foreground">&ldquo;{s.evidence}&rdquo;</p>}
+            {s.score !== null && s.evidence && (
+              <p className={cn("text-sm text-muted-foreground", animate && "motion-safe:animate-in motion-safe:duration-(--dur-slow) motion-safe:fade-in-0 motion-safe:fill-mode-backwards")} style={animate ? { animationDelay: `${(scores.length * 2 + 4) * 60}ms` } : undefined}>
+                &ldquo;{s.evidence}&rdquo;
+              </p>
+            )}
             {s.note && <p className="text-sm">{s.note}</p>}
           </li>
         ))}

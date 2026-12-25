@@ -204,6 +204,85 @@
   }
 }
 
+/* Motion tokens (design.md, "Motion"). Two curves and three durations; every animation in the app uses these and nothing else. */
+@theme static {
+  --ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-move: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-fast: 150ms;
+  --dur-base: 220ms;
+  --dur-slow: 400ms;
+}
+
+/* View transitions (React <ViewTransition>). Only named elements animate: the page itself never crossfades, so a tool or a screen still appears at once. */
+/* The page stays clickable while something slides: nothing blocks a click, and quick switching never waits for an animation to finish. */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+::view-transition-group(.pick) {
+  animation-duration: var(--dur-base);
+  animation-timing-function: var(--ease-move);
+}
+::view-transition-group(.carry) {
+  animation-duration: var(--dur-slow);
+  animation-timing-function: var(--ease-move);
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Fades stay, movement goes: the shared element appears in its new place and cross-fades. */
+  ::view-transition-group(*) {
+    animation: none;
+  }
+}
+
+/* One-off keyframes for the interview screens. Transform and opacity only. */
+@keyframes pipe-pulse {
+  0% {
+    opacity: 0.25;
+    translate: -5px 0;
+  }
+  100% {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@keyframes bar-draw {
+  from {
+    scale: 0 1;
+  }
+}
+@keyframes celebrate {
+  0% {
+    scale: 0.6;
+    opacity: 0.7;
+  }
+  100% {
+    scale: 2.2;
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pipe-pulse {
+    animation: pipe-pulse var(--dur-base) var(--ease-enter) both;
+  }
+  .bar-draw {
+    transform-origin: left;
+    animation: bar-draw var(--dur-slow) var(--ease-enter) both;
+    animation-delay: calc(var(--i, 0) * 60ms);
+  }
+  .celebrate::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 9999px;
+    border: 2px solid var(--success);
+    animation: celebrate 700ms var(--ease-enter) both;
+    pointer-events: none;
+  }
+}
+
 /* Accent picker (profile menu). Lightness, chroma, hue of the light-mode primary; dark mode lifts lightness. */
 :root[data-accent="blue"] { --al: 0.546; --ac: 0.245; --ah: 263; }
 :root[data-accent="violet"] { --al: 0.541; --ac: 0.281; --ah: 293; }
@@ -307,7 +386,7 @@
     animation: presence-breathe 3.6s ease-in-out infinite;
   }
   .presence[data-phase="thinking"] .presence-halo {
-    animation: presence-gather 1.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    animation: presence-gather 1.4s var(--ease-enter) infinite;
   }
 }
 @keyframes presence-breathe {

@@ -77,7 +77,8 @@ function Workspace({ id, call, info, initial, startVersion, live }: { id: string
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const dirty = useRef(false)
   const run = useRunCode(id)
-  const [result, setResult] = useState<(RunResult & { submitted: boolean }) | null>(null)
+  const [result, setResult] = useState<(RunResult & { submitted: boolean; seq: number }) | null>(null)
+  const seq = useRef(0)
   const [stage, setStage] = useState<number | null>(null)
 
   const flush = useCallback(() => {
@@ -114,7 +115,7 @@ function Workspace({ id, call, info, initial, startVersion, live }: { id: string
     setResult(null)
     run.mutate(
       { language: machine ? undefined : lang, source: drafts.current[lang] ?? "", submit: submitted, stage: machine ? current : undefined },
-      { onSuccess: (r) => setResult({ ...r, submitted }) },
+      { onSuccess: (r) => setResult({ ...r, submitted, seq: ++seq.current }) },
     )
   }
   const err = run.error
@@ -231,7 +232,7 @@ function Workspace({ id, call, info, initial, startVersion, live }: { id: string
   )
 }
 
-function Results({ result, error, busy }: { result: (RunResult & { submitted: boolean }) | null; error: string | null; busy: boolean }) {
+function Results({ result, error, busy }: { result: (RunResult & { submitted: boolean; seq: number }) | null; error: string | null; busy: boolean }) {
   if (busy) {
     return (
       <p className="flex items-center gap-2 rounded-xl border bg-card px-4 py-3 text-sm text-muted-foreground" role="status">
@@ -253,24 +254,31 @@ function Results({ result, error, busy }: { result: (RunResult & { submitted: bo
   return (
     <section className="max-h-64 space-y-2 overflow-y-auto rounded-xl border bg-card p-3 shadow-xs" aria-label="Test results" aria-live="polite">
       <p className={cn("flex items-center gap-2 text-sm font-semibold", all && result.submitted ? "text-success" : "")}>
-        {all ? <CircleCheck className="size-4 motion-safe:animate-in motion-safe:zoom-in-50" aria-hidden /> : <CircleX className="size-4 text-destructive" aria-hidden />}
+        {/* Passing every test of a submit gets one small ring, once. Nothing else celebrates. */}
+        <span key={result.seq} className={cn("relative grid place-items-center", all && result.submitted && "celebrate")}>
+          {all ? <CircleCheck className="size-4" aria-hidden /> : <CircleX className="size-4 text-destructive" aria-hidden />}
+        </span>
         {result.passed} of {result.total} passed{result.submitted ? " (every test)" : " (visible tests)"}
         {result.cleared && <span className="ml-1 rounded bg-success px-1.5 py-0.5 text-[11px] font-semibold text-white">Stage {result.stage} cleared</span>}
       </p>
       {result.fatal && <pre className="rounded-lg bg-muted p-2 font-mono text-xs whitespace-pre-wrap">{result.fatal}</pre>}
       <ul className="space-y-1.5">
         {result.tests.map((t, i) => (
-          <TestRow key={i} t={t} />
+          <TestRow key={`${result.seq}-${i}`} t={t} index={i} />
         ))}
       </ul>
     </section>
   )
 }
 
-function TestRow({ t }: { t: TestView }) {
+/** Results arrive in order: each row settles in a beat after the one before. */
+function TestRow({ t, index }: { t: TestView; index: number }) {
   const ok = t.verdict === "accepted"
   return (
-    <li className="rounded-lg border px-3 py-2 text-sm">
+    <li
+      className="rounded-lg border px-3 py-2 text-sm motion-safe:animate-in motion-safe:duration-(--dur-base) motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:fill-mode-backwards"
+      style={{ animationDelay: `${Math.min(index, 8) * 50}ms` }}
+    >
       <p className="flex items-center gap-2">
         {ok ? <Check className="size-4 text-success" aria-hidden /> : <CircleX className="size-4 text-destructive" aria-hidden />}
         <span className="font-medium">{t.hidden ? "Hidden test" : t.name}</span>

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { startTransition, useEffect, useRef, useState, ViewTransition } from "react"
 import { useRouter } from "next/navigation"
 import { ArrowLeft, Headphones, LoaderCircle, Map as MapIcon, Mic, ShieldCheck } from "lucide-react"
 import { toast } from "sonner"
@@ -15,6 +15,26 @@ import { levelLabel, mintTicket, roundLabel, useInterviews, type InterviewDetail
 import type { Camera } from "@/lib/interview/camera"
 import { InterviewCall } from "@/lib/interview/call"
 import { micErrorMessage, openMic, openSilent, type Mic as MicHandle } from "@/lib/interview/mic"
+
+/** Resolves when the interviewer's first word from the server says the call is live; rejects if it fails or takes too long. */
+function untilLive(call: InterviewCall): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => done(new Error("The interviewer took too long to answer. Try again.")), 15_000)
+    const check = () => {
+      const st = call.getState()
+      if (st.status === "live") done()
+      else if (st.status === "failed" || st.status === "dropped") done(new Error(st.error ?? "Couldn't reach the interviewer. Try again."))
+    }
+    const off = call.subscribe(check)
+    function done(err?: Error) {
+      clearTimeout(timer)
+      off()
+      if (err) reject(err)
+      else resolve()
+    }
+    check()
+  })
+}
 
 /**
  * Before the clock: what will happen, a microphone check, and the Start button. Nothing here uses interview time. The interview can be left and
@@ -82,16 +102,22 @@ export function Prep({ detail, camera, onStarted }: { detail: InterviewDetail; c
 
   const start = async () => {
     setStarting(true)
+    let call: InterviewCall | undefined
     try {
       const handle = mic ?? openSilent()
       const ticket = await mintTicket(session.id)
-      const call = new InterviewCall(ticket.url, ticket.ticket, handle)
+      const c = new InterviewCall(ticket.url, ticket.ticket, handle)
+      call = c
       handedOver.current = true
-      await call.connect()
-      onStarted(call, !mic)
+      await c.connect()
+      // The call screen opens once the interviewer is really there, and as a transition: the small shape beside the title becomes the
+      // interviewer. (A screen that opens before the call is live can't be animated into, because its content arrives outside a transition.)
+      await untilLive(c)
+      startTransition(() => onStarted(c, !mic))
     } catch (err) {
       handedOver.current = false
       setStarting(false)
+      call?.detach() // keeps the microphone for another try
       const message = errorMessage(err) ?? "Couldn't start the interview. Try again."
       // Not enough credits, or the day's interviews are full: say so on the screen, where it can be read.
       if (err instanceof ApiError && (err.code === "insufficient_credits" || err.code === "interviews_full")) setRefused(message)
@@ -105,11 +131,18 @@ export function Prep({ detail, camera, onStarted }: { detail: InterviewDetail; c
   return (
     <div className="mx-auto grid w-full max-w-5xl gap-8 px-4 py-8 lg:grid-cols-[1fr_22rem] lg:py-12">
       <section className="space-y-6">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-bold tracking-tight">{roundLabel(session.round)} interview</h1>
-          <p className="text-sm text-muted-foreground">
-            {round.interviewer}. {session.minutes} minutes, {levelLabel(session.level).toLowerCase()} level{session.company ? `, in the style of ${session.company}` : ""}.
-          </p>
+        <div className="flex items-center gap-4">
+          <ViewTransition name="interviewer" share="carry" default="none">
+            <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-full border border-primary/25">
+              <span className="size-6 rounded-full bg-primary shadow-md shadow-primary/25" />
+            </span>
+          </ViewTransition>
+          <div className="space-y-1">
+            <h1 className="text-2xl font-bold tracking-tight">{roundLabel(session.round)} interview</h1>
+            <p className="text-sm text-muted-foreground">
+              {round.interviewer}. {session.minutes} minutes, {levelLabel(session.level).toLowerCase()} level{session.company ? `, in the style of ${session.company}` : ""}.
+            </p>
+          </div>
         </div>
 
         <div className="space-y-2">

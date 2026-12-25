@@ -39,7 +39,10 @@ export function EngineRoom({ events, live }: { events: EngineEvent[]; live: bool
           {STAGES.map((s, i) => (
             <li key={s.id} className="flex items-center gap-2">
               <span className={cn("rounded-full border px-3 py-1 text-xs font-medium transition-colors", stage === s.id ? "border-primary bg-primary text-primary-foreground" : "bg-card text-muted-foreground")}>{s.label}</span>
-              {i < STAGES.length - 1 && <ArrowRight className="size-3.5 text-border" aria-hidden />}
+              {i < STAGES.length - 1 && (
+                // When a real event makes the next stage the active one, a pulse runs along the arrow that leads to it.
+                <ArrowRight key={stage === STAGES[i + 1].id ? `on-${events.length}` : "off"} className={cn("size-3.5", stage === STAGES[i + 1].id ? "pipe-pulse text-primary" : "text-border")} aria-hidden />
+              )}
             </li>
           ))}
         </ol>
@@ -73,6 +76,7 @@ function Row({ k, v }: { k: string; v: string }) {
 function Waterfall({ timings }: { timings: ReplyTiming[] }) {
   if (timings.length === 0) return <p className="rounded-xl border border-dashed bg-card px-4 py-6 text-center text-sm text-muted-foreground">Timings appear after your first answer.</p>
   const rows = timings.slice(-6)
+  // A bar draws once, when its reply first appears. Rows already on screen keep their bars when a new reply arrives.
   const scale = Math.max(1, ...rows.map((t) => (t.wait ?? 0) + (t.stt ?? 0) + (t.firstAudio ?? t.firstToken ?? 0)))
   return (
     <section className="space-y-2" aria-label="Reply timings">
@@ -93,7 +97,7 @@ function Waterfall({ timings }: { timings: ReplyTiming[] }) {
               <span className="text-muted-foreground">Reply {t.n}</span>
               <span className="flex h-3 overflow-hidden rounded-full bg-muted" role="img" aria-label={`Wait ${ms(t.wait)}, speech to text ${ms(t.stt)}, first sound ${ms(t.firstAudio)}`}>
                 {parts.map((p, i) => (
-                  <span key={i} className={p.c} style={{ width: `${(p.w / scale) * 100}%` }} />
+                  <span key={i} className={cn(p.c, "bar-draw")} style={{ width: `${(p.w / scale) * 100}%`, "--i": i } as React.CSSProperties} />
                 ))}
               </span>
               <span className="w-20 text-right font-medium tabular-nums">{t.interrupted ? "interrupted" : t.firstAudio === null ? "not reported" : ms((t.wait ?? 0) + (t.stt ?? 0) + t.firstAudio)}</span>
