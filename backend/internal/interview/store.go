@@ -11,13 +11,20 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"pypr/backend/internal/credits"
 )
 
 var ErrNotFound = errors.New("interview: not found")
 
 // Store keeps interviews in Postgres. Every method that takes a userID only touches that user's rows: the owner is
 // checked in the same statement, and anything else reads as not found (CLAUDE.md, user data isolation).
-type Store struct{ DB *pgxpool.Pool }
+type Store struct {
+	DB *pgxpool.Pool
+	// Ledger and Budget are optional. Without them an interview isn't limited by credits.
+	Ledger *credits.Ledger
+	Budget *credits.Budget
+}
 
 type Session struct {
 	ID            string     `json:"id"`
@@ -181,7 +188,7 @@ func (s *Store) MintTicket(ctx context.Context, userID, id string) (ticket strin
 	if sess.Status != "ready" && sess.Status != "live" {
 		return "", sess, errors.New("not startable: " + sess.Status)
 	}
-	if sess.LimitSeconds == 0 {
+	if sess.LimitSeconds == 0 { // no credits in use: the chosen length is the limit
 		sess.LimitSeconds = sess.ChosenMinutes * 60
 		if _, err = s.DB.Exec(ctx, `update interview_sessions set limit_seconds = $3 where id = $1 and user_id = $2 and limit_seconds = 0`, id, userID, sess.LimitSeconds); err != nil {
 			return "", sess, err
@@ -307,18 +314,92 @@ func (s *Store) Events(ctx context.Context, userID, id string) ([]Event, error) 
 	return out, rows.Err()
 }
 
-// EndCall closes a live interview with the time used. It only moves a live interview to ended, once.
+// EndCall closes a live interview with the time used, once, and settles its credits and its share of the daily budget. A reason of
+// "fault" (our system failed) returns every credit.
 func (s *Store) EndCall(ctx context.Context, userID, id string, usedSeconds int, reason string) error {
-	_, err := s.DB.Exec(ctx, `update interview_sessions set status = 'ended', ended_at = now(), used_seconds = greatest(used_seconds, $3), end_reason = $4,
+	var used int
+	var heldUSD float64
+	var day *time.Time
+	err := s.DB.QueryRow(ctx, `update interview_sessions set status = 'ended', ended_at = now(), used_seconds = greatest(used_seconds, $3), end_reason = $4,
 		report_status = case when report_status = 'none' then 'pending' else report_status end
-		where id = $1 and user_id = $2 and status = 'live'`, id, userID, usedSeconds, reason)
+		where id = $1 and user_id = $2 and status = 'live' returning used_seconds, reserved_usd, budget_day`, id, userID, usedSeconds, reason).Scan(&used, &heldUSD, &day)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // already ended: nothing to settle twice
+	}
+	if err != nil {
+		return err
+	}
+	if s.Ledger != nil {
+		charge := used
+		if reason == "fault" {
+			charge = 0
+		}
+		if err := s.Ledger.Settle(ctx, userID, id, charge); err != nil {
+			return err
+		}
+	}
+	if s.Budget != nil && day != nil {
+		var spent float64
+		if err := s.DB.QueryRow(ctx, `select coalesce(sum(cost_usd), 0) from ai_usage where session_id = $1 and user_id = $2`, id, userID).Scan(&spent); err != nil {
+			return err
+		}
+		return s.Budget.Settle(ctx, *day, heldUSD, spent)
+	}
+	return nil
+}
+
+// SaveUsed records the seconds used so far, and that the call is alive, so a crash loses at most a few seconds.
+func (s *Store) SaveUsed(ctx context.Context, userID, id string, usedSeconds int) error {
+	_, err := s.DB.Exec(ctx, `update interview_sessions set used_seconds = greatest(used_seconds, $3), last_seen_at = now() where id = $1 and user_id = $2`, id, userID, usedSeconds)
 	return err
 }
 
-// SaveUsed records the seconds used so far, so a crash loses at most a few seconds.
-func (s *Store) SaveUsed(ctx context.Context, userID, id string, usedSeconds int) error {
-	_, err := s.DB.Exec(ctx, `update interview_sessions set used_seconds = greatest(used_seconds, $3) where id = $1 and user_id = $2`, id, userID, usedSeconds)
+// SetLimit fixes the time limit of an interview when it first starts, with the money held for it. It only works once.
+func (s *Store) SetLimit(ctx context.Context, userID, id string, limitSeconds int, heldUSD float64, day time.Time) error {
+	_, err := s.DB.Exec(ctx, `update interview_sessions set limit_seconds = $3, reserved_usd = $4, budget_day = $5
+		where id = $1 and user_id = $2 and limit_seconds = 0`, id, userID, limitSeconds, heldUSD, day)
 	return err
+}
+
+// AddUsage records one language model call.
+func (s *Store) AddUsage(ctx context.Context, userID, id, purpose, model string, promptTokens, completionTokens int, costUSD float64, durationMS int) error {
+	_, err := s.DB.Exec(ctx, `insert into ai_usage (user_id, session_id, purpose, model, prompt_tokens, completion_tokens, cost_usd, duration_ms)
+		select $1, $2, $3, $4, $5, $6, $7, $8 where exists (select 1 from interview_sessions where id = $2 and user_id = $1)`,
+		userID, id, purpose, model, promptTokens, completionTokens, costUSD, durationMS)
+	return err
+}
+
+// AbandonedAfter is how long a live interview may go without a sign of life before it is ended.
+const AbandonedAfter = 3 * time.Minute
+
+// EndAbandoned ends live interviews whose call has gone quiet (a closed tab, a crash, a restart), so their credits are settled and their
+// reports are made. It returns how many it ended.
+func (s *Store) EndAbandoned(ctx context.Context) (int, error) {
+	rows, err := s.DB.Query(ctx, `select user_id, id, used_seconds from interview_sessions
+		where status = 'live' and coalesce(last_seen_at, started_at, created_at) < now() - $1::interval limit 50`, AbandonedAfter.String())
+	if err != nil {
+		return 0, err
+	}
+	type job struct {
+		user, id string
+		used     int
+	}
+	var jobs []job
+	for rows.Next() {
+		var j job
+		if err := rows.Scan(&j.user, &j.id, &j.used); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		jobs = append(jobs, j)
+	}
+	rows.Close()
+	for _, j := range jobs {
+		if err := s.EndCall(ctx, j.user, j.id, j.used, "abandoned"); err != nil {
+			return 0, err
+		}
+	}
+	return len(jobs), nil
 }
 
 // ReportJob is an interview whose report a worker has taken.

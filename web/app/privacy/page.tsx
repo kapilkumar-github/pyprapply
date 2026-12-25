@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   description: "What pypr and the Pypr job capture extension collect, why, and what they never do.",
 }
 
-const UPDATED = "10 November 2026"
+const UPDATED = "25 December 2026"
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -54,15 +54,26 @@ export default function PrivacyPage() {
         <Section title="What the website handles">
           <ul>
             <li><strong>Account:</strong> name, email address, and a hashed password.</li>
-            <li><strong>Content you add:</strong> resumes, tracked jobs and notes, interview-practice answers, and design boards.</li>
+            <li><strong>Content you add:</strong> resumes, tracked jobs and notes, interview-practice answers, design boards, and mock interviews (the transcript, your notes, and the written feedback).</li>
             <li><strong>Sessions:</strong> a session cookie or extension token to keep you signed in.</li>
+          </ul>
+        </Section>
+
+        <Section title="Mock interviews">
+          <ul>
+            <li><strong>Your voice</strong> is processed on our server to turn it into text and to speak the interviewer&apos;s replies. It is <strong>not stored</strong>.</li>
+            <li><strong>What is saved:</strong> the transcript of what you and the interviewer said, your notes, the interview&apos;s settings (round, length, level, company), timing details of the call, and the written feedback. They stay in your account until you delete the interview.</li>
+            <li><strong>What goes to an AI provider:</strong> the text of your answers, your notes, and parts of your resume and the job description you chose go to a language model through OpenRouter, to write the interviewer&apos;s questions and the feedback. We remove your email address, phone number, links and address from the resume text first, and ask providers that keep prompts not to be used.</li>
+            <li><strong>Your camera</strong>, if you turn it on, only shows you to yourself. The video stays in your browser. It is never sent, recorded or analysed.</li>
+            <li><strong>Usage records:</strong> for each interview we keep how many minutes it used and the number and cost of model calls, so we can apply the monthly allowance and our daily limits.</li>
+            <li><strong>Delete it:</strong> deleting an interview removes its transcript, notes, timing details and feedback. The minutes it used stay counted in your allowance.</li>
           </ul>
         </Section>
 
         <Section title="Who else sees data">
           <p>We use a few providers to run the service. Each receives only what its job needs.</p>
           <ul>
-            <li><strong>Database hosting</strong> (PostgreSQL on Supabase) stores your account and content.</li>
+            <li><strong>Database hosting</strong> (PostgreSQL) stores your account and content.</li>
             <li><strong>Email delivery</strong> (Resend) receives your email address to send verification and password-reset messages.</li>
             <li><strong>AI features</strong> (via OpenRouter): when you use a feature such as resume parsing, job matching, or answer review, the text needed for that request, for example resume or job text, is sent to a language model. Nothing is sent unless you use such a feature.</li>
           </ul>

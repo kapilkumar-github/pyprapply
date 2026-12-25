@@ -69,7 +69,7 @@ export function ReportView({ id }: { id: string }) {
 
 function Loading() {
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-4" aria-busy="true">
+    <div className="mx-auto w-full max-w-3xl space-y-4 p-4 sm:p-6" aria-busy="true">
       <Skeleton className="h-8 w-64" />
       <Skeleton className="h-24 w-full rounded-xl" />
       <Skeleton className="h-64 w-full rounded-xl" />
@@ -88,7 +88,7 @@ function Body({ detail }: { detail: InterviewDetail }) {
   const live = session.status === "live" || session.status === "ready" || session.status === "draft"
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-8">
+    <div className="mx-auto w-full max-w-3xl space-y-8 p-4 sm:p-6">
       <div className="space-y-3">
         <Button asChild variant="ghost" size="sm" className="-ml-2">
           <Link href="/mock-interview">

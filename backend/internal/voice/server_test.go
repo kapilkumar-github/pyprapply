@@ -58,6 +58,10 @@ func (f *fakeStore) AppendEvents(context.Context, string, string, []interview.Ev
 func (f *fakeStore) SaveUsed(context.Context, string, string, int) error        { return nil }
 func (f *fakeStore) EndCall(context.Context, string, string, int, string) error { return nil }
 
+func (f *fakeStore) AddUsage(context.Context, string, string, string, string, int, int, float64, int) error {
+	return nil
+}
+
 func testServer(t *testing.T, maxCalls int) (*Server, *fakeStore, string) {
 	st := &fakeStore{tickets: map[string]interview.Redeemed{"good": {SessionID: "s1", UserID: "u1"}, "other": {SessionID: "s2", UserID: "u1"}, "stranger": {SessionID: "s1", UserID: "u2"}}}
 	s := &Server{Store: st, MaxCalls: maxCalls, Version: "test", Origins: []string{"https://app.example.com"}, Timing: fast(),

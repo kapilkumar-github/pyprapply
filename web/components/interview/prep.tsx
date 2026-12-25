@@ -8,7 +8,7 @@ import { toast } from "sonner"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { errorMessage } from "@/lib/api/client"
+import { ApiError, errorMessage } from "@/lib/api/client"
 import { levelLabel, mintTicket, roundLabel, type InterviewDetail } from "@/lib/api/interviews"
 import { InterviewCall } from "@/lib/interview/call"
 import { micErrorMessage, openMic, openSilent, type Mic as MicHandle } from "@/lib/interview/mic"
@@ -22,6 +22,7 @@ export function Prep({ detail, onStarted }: { detail: InterviewDetail; onStarted
   const { session, round } = detail
   const [mic, setMic] = useState<MicHandle | null>(null)
   const [micError, setMicError] = useState<string | null>(null)
+  const [refused, setRefused] = useState<string | null>(null)
   const [typedOnly, setTypedOnly] = useState(false)
   const [starting, setStarting] = useState(false)
   const [asking, setAsking] = useState(false)
@@ -78,7 +79,10 @@ export function Prep({ detail, onStarted }: { detail: InterviewDetail; onStarted
     } catch (err) {
       handedOver.current = false
       setStarting(false)
-      toast.error(errorMessage(err) ?? "Couldn't start the interview. Try again.")
+      const message = errorMessage(err) ?? "Couldn't start the interview. Try again."
+      // Not enough credits, or the day's interviews are full: say so on the screen, where it can be read.
+      if (err instanceof ApiError && (err.code === "insufficient_credits" || err.code === "interviews_full")) setRefused(message)
+      else toast.error(message)
     }
   }
 
@@ -176,6 +180,13 @@ export function Prep({ detail, onStarted }: { detail: InterviewDetail; onStarted
               transcript and your notes are saved to your account until you delete them.
             </span>
           </p>
+
+          {refused && (
+            <Alert variant="destructive" role="alert">
+              <AlertTitle>The interview can&apos;t start</AlertTitle>
+              <AlertDescription>{refused}</AlertDescription>
+            </Alert>
+          )}
 
           <Button type="button" className="w-full" size="lg" onClick={start} disabled={!ready || starting}>
             {starting && <LoaderCircle className="animate-spin" data-icon="inline-start" />}

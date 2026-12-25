@@ -27,6 +27,11 @@ func (w *ReportWorker) Run(ctx context.Context) {
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
+		if n, err := w.Store.EndAbandoned(ctx); err != nil {
+			w.Log.Error("ending abandoned interviews", "err", err)
+		} else if n > 0 {
+			w.Log.Info("ended abandoned interviews", "count", n)
+		}
 		for w.Once(ctx, timeout) { // drain what is waiting
 		}
 		select {

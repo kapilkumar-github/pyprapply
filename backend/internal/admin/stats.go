@@ -16,6 +16,15 @@ type Totals struct {
 	PublicViews   int `json:"publicViews"`
 }
 
+// Interviews are totals only, never one person's (CLAUDE.md: cross-user views are totals behind the admin code).
+type Interviews struct {
+	Started       int     `json:"started"`
+	Ended         int     `json:"ended"`
+	Minutes       int     `json:"minutes"`
+	SpentTodayUSD float64 `json:"spentTodayUsd"`
+	ModelCalls    int     `json:"modelCalls"`
+}
+
 type Day struct {
 	Date      string `json:"date"`
 	Signups   int    `json:"signups"`
@@ -31,10 +40,11 @@ type Signup struct {
 }
 
 type Stats struct {
-	Totals  Totals   `json:"totals"`
-	Daily   []Day    `json:"daily"`
-	Recent  []Signup `json:"recentSignups"`
-	Updated string   `json:"updatedAt"`
+	Interviews Interviews `json:"interviews"`
+	Totals     Totals     `json:"totals"`
+	Daily      []Day      `json:"daily"`
+	Recent     []Signup   `json:"recentSignups"`
+	Updated    string     `json:"updatedAt"`
 }
 
 const days = 30
@@ -52,6 +62,16 @@ func (h *Handler) load(r *http.Request) (Stats, error) {
 		  (select coalesce(sum(views), 0) from resumes)`,
 	).Scan(&s.Totals.Users, &s.Totals.VerifiedUsers, &s.Totals.Resumes, &s.Totals.PublicResumes, &s.Totals.Downloads, &s.Totals.PublicViews)
 	if err != nil {
+		return s, err
+	}
+
+	if err := h.db.QueryRow(ctx, `
+		select (select count(*) from interview_sessions where status in ('live', 'ended')),
+		       (select count(*) from interview_sessions where status = 'ended'),
+		       (select coalesce(sum(used_seconds), 0) / 60 from interview_sessions),
+		       (select coalesce(sum(cost_usd), 0)::float8 from ai_usage where created_at >= current_date),
+		       (select count(*) from ai_usage)`,
+	).Scan(&s.Interviews.Started, &s.Interviews.Ended, &s.Interviews.Minutes, &s.Interviews.SpentTodayUSD, &s.Interviews.ModelCalls); err != nil {
 		return s, err
 	}
 

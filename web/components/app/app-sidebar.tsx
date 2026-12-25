@@ -21,7 +21,7 @@ import {
 
 import { Logo } from "@/components/brand/logo"
 import { UserMenu } from "@/components/app/user-menu"
-import { useInterviewsAvailable } from "@/lib/api/interviews"
+import { useFeatures, useInterviewsAvailable } from "@/lib/api/interviews"
 import { useWorkspace } from "@/lib/api/workspaces"
 import {
   Sidebar,
@@ -125,6 +125,9 @@ function WorkspaceNav({ id, pathname }: { id: string; pathname: string }) {
 export function AppSidebar() {
   const pathname = usePathname()
   const interviews = useInterviewsAvailable()
+  const features = useFeatures()
+  // Workspaces, job match and the job tracker leave the menu when they are closed (PRD section 13.3).
+  const retired = features.data?.legacy === false
   const workspaceId = UUID.exec(pathname)?.[1]
 
   return (
@@ -140,7 +143,7 @@ export function AppSidebar() {
           <SidebarGroupLabel>Workspace</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {nav.map((entry) => {
+              {nav.filter((entry) => !retired || !["/workspaces", "/job-match", "/job-tracker"].includes(entry.href)).map((entry) => {
                 // Mock interviews open per account: until the API says so, the menu shows "Soon".
                 const item = entry.href === "/mock-interview" ? { ...entry, soon: !interviews.loading && !interviews.available } : entry
                 return (

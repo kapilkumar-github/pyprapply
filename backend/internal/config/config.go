@@ -36,6 +36,17 @@ type Config struct {
 	// InterviewOpenRouterKey is a separate key from OpenRouterKey, so a used-up cap can't break the other AI features.
 	InterviewOpenRouterKey string
 	InterviewModels        []string
+	// Credits and cost limits (PRD sections 9 and 14). All amounts are starting guesses kept in settings.
+	CreditsFreeMonthly   int
+	CreditsDailyMax      int
+	CreditsPerMinute     int
+	InterviewDailyBudget float64 // USD a day for free interviews; 0 turns the limit off
+	InterviewMaxPriceIn  float64 // USD per million prompt tokens: the price ceiling sent to OpenRouter
+	InterviewMaxPriceOut float64
+	// LegacyFeatures keeps workspaces, the job tracker and job match open. False stops writes to them (PRD section 13.3).
+	LegacyFeatures bool
+	// LegacyRetiredOn is shown in the notice to people who have data in the retired features, for example "2027-02-01".
+	LegacyRetiredOn string
 	// ExtensionIDs are the browser extension IDs allowed to connect to an account (EXTENSION_IDS, comma separated).
 	ExtensionIDs []string
 }
@@ -88,6 +99,34 @@ func Load() (Config, error) {
 	c.VoicePublicURL = os.Getenv("VOICE_PUBLIC_URL")
 	c.InterviewOpenRouterKey = os.Getenv("INTERVIEW_OPENROUTER_API_KEY")
 	c.InterviewModels = splitList(os.Getenv("INTERVIEW_MODELS"))
+	for _, n := range []struct {
+		key string
+		def int
+		dst *int
+	}{{"CREDITS_FREE_MONTHLY", 90, &c.CreditsFreeMonthly}, {"CREDITS_DAILY_MAX", 60, &c.CreditsDailyMax}, {"CREDITS_PER_INTERVIEW_MINUTE", 1, &c.CreditsPerMinute}} {
+		v, err := strconv.Atoi(envOr(n.key, strconv.Itoa(n.def)))
+		if err != nil || v < 0 {
+			return c, errors.New(n.key + " must be a whole number")
+		}
+		*n.dst = v
+	}
+	for _, n := range []struct {
+		key string
+		def string
+		dst *float64
+	}{{"INTERVIEW_DAILY_BUDGET_USD", "0.50", &c.InterviewDailyBudget}, {"INTERVIEW_MAX_PRICE_IN", "0.10", &c.InterviewMaxPriceIn}, {"INTERVIEW_MAX_PRICE_OUT", "0.60", &c.InterviewMaxPriceOut}} {
+		v, err := strconv.ParseFloat(envOr(n.key, n.def), 64)
+		if err != nil || v < 0 {
+			return c, errors.New(n.key + " must be a number")
+		}
+		*n.dst = v
+	}
+	legacy, err := strconv.ParseBool(envOr("LEGACY_FEATURES", "true"))
+	if err != nil {
+		return c, errors.New("LEGACY_FEATURES must be true or false")
+	}
+	c.LegacyFeatures = legacy
+	c.LegacyRetiredOn = os.Getenv("LEGACY_RETIRED_ON")
 	c.OpenRouterKey = os.Getenv("OPENROUTER_API_KEY")
 	for _, m := range strings.Split(os.Getenv("OPENROUTER_MODELS"), ",") {
 		if m = strings.TrimSpace(m); m != "" {

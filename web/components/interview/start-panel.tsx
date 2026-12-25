@@ -18,6 +18,7 @@ import { Segmented } from "@/components/common/segmented"
 import { errorMessage, fieldErrors } from "@/lib/api/client"
 import {
   levelLabel,
+  useCredits,
   useInterviewOptions,
   useStartInterview,
   type Level,
@@ -68,14 +69,27 @@ function StartForm({ onClose, presetResume }: { onClose: () => void; presetResum
   const list = resumes.data ?? []
   const selected = pickedResume || presetResume || list[0]?.id || ""
   const options = useInterviewOptions(selected)
+  const credits = useCredits()
 
   const rounds = options.data?.rounds ?? []
   const current = rounds.find((r) => r.key === round) ?? rounds.find((r) => r.available)
-  const chosenMinutes = minutes && current?.lengths.includes(minutes) ? minutes : (current?.recommended ?? 0)
+
+  // Credits: a length that costs more than is left stays visible but can't be picked, and says why. If none fits but a few minutes are
+  // left, the shortest one starts with what is left. Under 3 minutes, nothing can start.
+  const balance = credits.data?.enabled ? credits.data.balance : undefined
+  const fit = balance ? balance.minutes : Infinity
+  const lengths = current?.lengths ?? []
+  const fitting = lengths.filter((m) => m <= fit)
+  const partial = !!balance && fitting.length === 0 && fit >= 3
+  const blocked = !!balance && fit < 3
+  const usable = partial ? [lengths[0]] : fitting
+  const wanted = minutes && lengths.includes(minutes) ? minutes : (current?.recommended ?? 0)
+  const chosenMinutes = usable.includes(wanted) ? wanted : (usable.includes(current?.recommended ?? 0) ? (current?.recommended ?? 0) : (usable[usable.length - 1] ?? 0))
+  const renews = balance ? new Date(balance.renewsOn).toLocaleDateString(undefined, { day: "numeric", month: "long" }) : ""
 
   const errors = fieldErrors(start.error)
   const detected = options.data?.detectedLevel
-  const canStart = !!selected && !!current?.available && chosenMinutes > 0 && !start.isPending
+  const canStart = !!selected && !!current?.available && chosenMinutes > 0 && !blocked && !start.isPending
 
   const levelOptions = useMemo(() => options.data?.levels ?? [], [options.data])
 
@@ -208,9 +222,25 @@ function StartForm({ onClose, presetResume }: { onClose: () => void; presetResum
                   label="Length"
                   value={String(chosenMinutes)}
                   onChange={(v) => setMinutes(Number(v))}
-                  options={current.lengths.map((m) => ({ id: String(m), name: `${m} min${m === current.recommended ? " · Recommended" : ""}` }))}
+                  options={current.lengths.map((m) => ({
+                    id: String(m),
+                    name: `${m} min${m === current.recommended && usable.includes(m) ? " · Recommended" : ""}`,
+                    disabled: !usable.includes(m),
+                    hint: usable.includes(m) ? undefined : `Needs ${m} credits, you have ${Math.min(balance?.credits ?? 0, balance?.dailyLeft ?? 0)}`,
+                  }))}
                 />
               </div>
+              {balance && (
+                <p className={blocked ? "text-xs text-destructive" : "text-xs text-muted-foreground"} role={blocked ? "alert" : undefined}>
+                  {blocked
+                    ? balance.dailyLeft < Math.min(3, balance.credits)
+                      ? `You have reached today's limit of ${balance.dailyMax} credits. It frees up again tomorrow.`
+                      : `You have ${balance.credits} credits left this month. They renew on ${renews}.`
+                    : partial
+                      ? `You have ${fit} minutes left, so this interview runs ${fit} minutes.`
+                      : `${balance.credits} credits left this month, renewing on ${renews}. This interview costs up to ${chosenMinutes}.`}
+                </p>
+              )}
               {current.parts && current.parts.length > 0 && chosenMinutes === current.recommended && (
                 <p className="text-xs text-muted-foreground">
                   <Clock className="mr-1 inline size-3.5 align-text-bottom" />

@@ -14,6 +14,7 @@ import (
 
 	"pypr/backend/internal/auth"
 	"pypr/backend/internal/config"
+	"pypr/backend/internal/credits"
 	"pypr/backend/internal/db"
 	"pypr/backend/internal/design"
 	"pypr/backend/internal/email"
@@ -108,7 +109,10 @@ func run(log *slog.Logger) error {
 		codeRunner = d
 	}
 
-	interviewCfg := interview.Config{Enabled: cfg.InterviewEnabled, Rounds: cfg.InterviewRounds, AllowEmails: cfg.InterviewAllowEmails, VoiceURL: cfg.VoicePublicURL}
+	interviewStore := &interview.Store{DB: pool, Ledger: &credits.Ledger{DB: pool, Cfg: credits.Config{FreeMonthly: cfg.CreditsFreeMonthly, DailyMax: cfg.CreditsDailyMax, PerMinute: cfg.CreditsPerMinute, MinStart: 3}},
+		Budget: &credits.Budget{DB: pool, Cap: cfg.InterviewDailyBudget}}
+	interviewCfg := interview.Config{Enabled: cfg.InterviewEnabled, Rounds: cfg.InterviewRounds, AllowEmails: cfg.InterviewAllowEmails, VoiceURL: cfg.VoicePublicURL,
+		PriceIn: cfg.InterviewMaxPriceIn, PriceOut: cfg.InterviewMaxPriceOut}
 	var interviewPlanner interview.Planner = interview.Fallback{}
 	if cfg.InterviewOpenRouterKey != "" {
 		interviewPlanner = interview.LLMPlanner{Client: openrouter.New(cfg.InterviewOpenRouterKey, cfg.InterviewModels).WithTimeout(25 * time.Second)}
@@ -119,13 +123,13 @@ func run(log *slog.Logger) error {
 		if cfg.InterviewOpenRouterKey != "" {
 			assessor = interview.LLMAssessor{Client: openrouter.New(cfg.InterviewOpenRouterKey, cfg.InterviewModels).WithTimeout(100 * time.Second)}
 		}
-		worker := &interview.ReportWorker{Store: &interview.Store{DB: pool}, Assessor: assessor, Log: log}
+		worker := &interview.ReportWorker{Store: interviewStore, Assessor: assessor, Log: log}
 		go worker.Run(ctx)
 	}
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           server.New(log, pool, authSvc, renderer, parser, analyzer, planner, tutor, codeRunner, reviewer, designAI, cfg.CookieSecure, cfg.AppURL, cfg.AdminCode, cfg.ExtensionIDs, interviewCfg, interviewPlanner),
+		Handler:           server.New(log, pool, authSvc, renderer, parser, analyzer, planner, tutor, codeRunner, reviewer, designAI, cfg.CookieSecure, cfg.AppURL, cfg.AdminCode, cfg.ExtensionIDs, interviewStore, interviewCfg, interviewPlanner, server.Features{Legacy: cfg.LegacyFeatures, RetiredOn: cfg.LegacyRetiredOn}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,

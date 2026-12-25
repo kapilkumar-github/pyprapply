@@ -13,7 +13,7 @@ async function Report({ params }: { params: PageProps<"/mock-interview/[id]">["p
 
 export default function MockInterviewReportPage({ params }: PageProps<"/mock-interview/[id]">) {
   return (
-    <Suspense fallback={<Skeleton className="mx-auto h-64 w-full max-w-3xl rounded-xl" />}>
+    <Suspense fallback={<Skeleton className="mx-auto m-6 h-64 w-full max-w-3xl rounded-xl" />}>
       <Report params={params} />
     </Suspense>
   )

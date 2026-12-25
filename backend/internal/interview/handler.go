@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"pypr/backend/internal/auth"
+	"pypr/backend/internal/credits"
 	"pypr/backend/internal/httpx"
 )
 
@@ -22,6 +23,8 @@ type Config struct {
 	Rounds []string
 	// AllowEmails limits the feature to these accounts while it is being built. Empty means every verified user.
 	AllowEmails []string
+	// PriceIn and PriceOut are the price ceiling, USD per million tokens, used to hold the worst case against the daily budget.
+	PriceIn, PriceOut float64
 	// VoiceURL is where the browser opens the live call (a wss:// address), given back with a ticket.
 	VoiceURL string
 }
@@ -62,6 +65,7 @@ func (h *Handler) Register(mux *http.ServeMux, requireUser, requireVerified func
 	read := func(p string, f http.HandlerFunc) { mux.Handle(p, requireUser(h.gate(f))) }
 	write := func(p string, f http.HandlerFunc) { mux.Handle(p, requireVerified(h.gate(f))) }
 	read("GET /api/interviews/options", h.options)
+	read("GET /api/credits", h.creditsView)
 	read("GET /api/interviews", h.list)
 	write("POST /api/interviews", h.createSession)
 	read("GET /api/interviews/{id}", h.get)
@@ -298,12 +302,76 @@ func (h *Handler) ticket(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusConflict, "ended", "This interview has ended.")
 		return
 	}
+	if sess.LimitSeconds == 0 && h.store.Ledger != nil {
+		if !h.holdCredits(w, r, user.ID, sess) {
+			return
+		}
+	}
 	ticket, sess, err := h.store.MintTicket(r.Context(), user.ID, sess.ID)
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ticket": ticket, "url": h.cfg.VoiceURL, "expiresIn": int(TicketTTL.Seconds()), "limitSeconds": sess.LimitSeconds})
+}
+
+// holdCredits reserves the credits and the day's budget for an interview that is about to start, and fixes its time limit. It answers the
+// request itself and returns false when the interview can't start.
+func (h *Handler) holdCredits(w http.ResponseWriter, r *http.Request, userID string, sess Session) bool {
+	ctx := r.Context()
+	granted, err := h.store.Ledger.Reserve(ctx, userID, sess.ID, sess.ChosenMinutes)
+	var short *credits.ErrInsufficient
+	if errors.As(err, &short) {
+		msg := "You don't have enough credits for this interview. They renew on " + short.RenewsOn.Format("2 January") + "."
+		if short.Reason == "daily" {
+			msg = "You have reached today's limit. It frees up again " + short.Reopens.Format("2 January at 15:04 UTC") + "."
+		}
+		httpx.WriteJSON(w, http.StatusPaymentRequired, map[string]any{
+			"error":   httpx.APIError{Code: "insufficient_credits", Message: msg},
+			"credits": map[string]any{"reason": short.Reason, "minutes": short.Have, "renewsOn": short.RenewsOn, "reopens": short.Reopens},
+		})
+		return false
+	}
+	if err != nil {
+		h.fail(w, err)
+		return false
+	}
+	var day time.Time
+	held := 0.0
+	if h.store.Budget != nil {
+		held = credits.WorstCaseUSD(granted, h.cfg.PriceIn, h.cfg.PriceOut)
+		var full *credits.ErrFull
+		if day, err = h.store.Budget.Reserve(ctx, held); errors.As(err, &full) {
+			_ = h.store.Ledger.Settle(ctx, userID, sess.ID, 0) // give the credits back
+			httpx.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{
+				"error":   httpx.APIError{Code: "interviews_full", Message: "Interviews are full today. They reopen at midnight UTC."},
+				"credits": map[string]any{"reopens": full.Reopens},
+			})
+			return false
+		} else if err != nil {
+			h.fail(w, err)
+			return false
+		}
+	}
+	if err := h.store.SetLimit(ctx, userID, sess.ID, granted*60, held, day); err != nil {
+		h.fail(w, err)
+		return false
+	}
+	return true
+}
+
+// creditsView is GET /api/credits: the balance, and what could start now.
+func (h *Handler) creditsView(w http.ResponseWriter, r *http.Request) {
+	if h.store.Ledger == nil {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"enabled": false})
+		return
+	}
+	b, err := h.store.Ledger.Balance(r.Context(), auth.UserFrom(r.Context()).ID)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"enabled": true, "balance": b})
 }
 
 // Wait blocks until background plans finish. For tests.

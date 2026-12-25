@@ -31,6 +31,7 @@ type Persist interface {
 	SaveArtifact(ctx context.Context, tool string, version int, content json.RawMessage) error
 	AppendEvents(ctx context.Context, e []interview.Event) error
 	SaveUsed(ctx context.Context, seconds int) error
+	AddUsage(ctx context.Context, model string, promptTokens, completionTokens int, costUSD float64, durationMS int) error
 	EndCall(ctx context.Context, seconds int, reason string) error
 }
 
@@ -119,6 +120,9 @@ type Session struct {
 	cancelRep context.CancelFunc
 	replyTurn int
 	endTimer  *time.Timer
+	useMu     sync.Mutex
+	tokensIn  int // language model tokens used so far in this interview (PRD section 9.2 caps them)
+	tokensOut int
 	sentMu    sync.Mutex
 	sent      []string // phrases of the current reply that have been sent to the speaker
 	curText   string   // the phrase being spoken now
@@ -128,6 +132,8 @@ type Session struct {
 	evMu     sync.Mutex // events are recorded from several goroutines
 	events   []interview.Event
 	evSeq    int
+	pqMu     sync.RWMutex // guards closing persistQ: goroutines still finishing a reply may try to store after the call ends
+	pqClosed bool
 	persistQ chan func(context.Context)
 	persistW sync.WaitGroup
 	notices  map[string]bool
@@ -143,6 +149,19 @@ func NewSession(call interview.Call, in <-chan Inbound, out Sender, d Deps, t Ti
 		results: make(chan sttResult, 16),
 		replies: make(chan replyResult, 4), speakNow: make(chan int, 4),
 		notices: map[string]bool{}, persistQ: make(chan func(context.Context), 512)}
+}
+
+// tokenCaps are the hidden limits for this interview: per minute of its length (PRD section 9.2).
+func (s *Session) tokenCaps() (in, out int) {
+	return s.call.ChosenMinutes * 23000, s.call.ChosenMinutes * 700
+}
+
+// tokenUse says how much of the token cap is used, as a fraction of the nearer limit.
+func (s *Session) tokenUse() float64 {
+	in, out := s.tokenCaps()
+	s.useMu.Lock()
+	defer s.useMu.Unlock()
+	return max(float64(s.tokensIn)/float64(in), float64(s.tokensOut)/float64(out))
 }
 
 func (s *Session) elapsed() time.Duration   { return s.used0 + time.Since(s.began) }
@@ -295,6 +314,11 @@ func (s *Session) flush() {
 
 // persistFn queues a write. Writes that must not be lost wait for room; the others are dropped when the queue is full.
 func (s *Session) persistFn(critical bool, f func(context.Context)) {
+	s.pqMu.RLock()
+	defer s.pqMu.RUnlock()
+	if s.pqClosed {
+		return // the call is over; what comes late is dropped
+	}
 	if critical {
 		s.persistQ <- f
 		return
@@ -482,7 +506,7 @@ func (s *Session) startReply(ctx context.Context, opening bool) {
 	s.sentMu.Lock()
 	s.sent = nil
 	s.sentMu.Unlock()
-	in := TurnInput{System: BuildSystem(s.call, s.elapsed(), s.limit), History: append([]Msg(nil), s.history...), Opening: opening}
+	in := TurnInput{System: BuildSystem(s.call, s.elapsed(), s.limit, s.tokenUse() >= 0.9), History: append([]Msg(nil), s.history...), Opening: opening}
 	go s.runReply(rctx, turn, in, opening)
 }
 
@@ -545,6 +569,16 @@ func (s *Session) runReply(ctx context.Context, turn int, in TurnInput, opening 
 	close(phrases)
 	spoke.Wait()
 	s.event("llm_done", map[string]any{"model": usage.Model, "promptTokens": usage.PromptTokens, "completionTokens": usage.CompletionTokens, "cost": usage.Cost})
+	s.useMu.Lock()
+	s.tokensIn += usage.PromptTokens
+	s.tokensOut += usage.CompletionTokens
+	s.useMu.Unlock()
+	if usage.PromptTokens+usage.CompletionTokens > 0 {
+		ms := int(time.Since(t0).Milliseconds())
+		s.persistFn(false, func(c context.Context) {
+			_ = s.d.Persist.AddUsage(c, usage.Model, usage.PromptTokens, usage.CompletionTokens, usage.Cost, ms)
+		})
+	}
 	s.sentMu.Lock()
 	spoken := strings.Join(s.sent, " ")
 	s.sentMu.Unlock()
@@ -619,6 +653,9 @@ func (s *Session) replyFinished(ctx context.Context, r replyResult) string {
 	if !s.limitAt.IsZero() {
 		return "time" // the interviewer finished the sentence it was on; now the closing line
 	}
+	if s.tokenUse() >= 1 {
+		return "time" // the hidden cost cap is reached: close the interview cleanly instead of cutting off
+	}
 	if !alreadyStored && s.phase != closing {
 		s.setPhase(listening)
 		s.armEnd() // they may have started answering while the interviewer was still talking
@@ -678,7 +715,10 @@ func (s *Session) finish(ctx context.Context, reason string) string {
 			_ = s.d.Persist.EndCall(c, used, reason)
 		}
 	})
+	s.pqMu.Lock()
+	s.pqClosed = true
 	close(s.persistQ)
+	s.pqMu.Unlock()
 	s.persistW.Wait()
 	if c, ok := s.vad.(io.Closer); ok {
 		_ = c.Close()

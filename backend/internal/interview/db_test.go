@@ -30,7 +30,10 @@ type env struct {
 	h     *Handler
 }
 
-func newEnv(t *testing.T, cfg Config) *env {
+func newEnv(t *testing.T, cfg Config) *env { return newEnvWith(t, cfg, nil) }
+
+// newEnvWith lets a test set up the store (credits, budget) before the routes are made.
+func newEnvWith(t *testing.T, cfg Config, setup func(*Store)) *env {
 	url := os.Getenv("TEST_DATABASE_URL")
 	if url == "" {
 		t.Skip("TEST_DATABASE_URL not set")
@@ -53,6 +56,9 @@ func newEnv(t *testing.T, cfg Config) *env {
 	ah := auth.NewHandler(svc, log, false)
 	ah.Register(mux)
 	store := &Store{DB: pool}
+	if setup != nil {
+		setup(store)
+	}
 	h := NewHandler(store, log, cfg, nil)
 	h.Register(mux, ah.RequireUser, ah.RequireVerified)
 	srv := httptest.NewServer(httpx.RequireJSON(mux))

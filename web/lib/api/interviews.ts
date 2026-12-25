@@ -174,3 +174,32 @@ export const roundLabel = (key: RoundKey) =>
   ({ hr: "HR", hiring_manager: "Hiring manager", dsa: "DSA", lld: "Low-level design", hld: "High-level design", ai_engineer: "AI engineer", machine_coding: "Machine coding" })[key]
 
 export const levelLabel = (l: Level) => ({ junior: "Junior", mid: "Mid-level", senior: "Senior", staff: "Staff and above" })[l]
+
+export type CreditBalance = {
+  plan: string
+  credits: number
+  monthly: number
+  renewsOn: string
+  dailyLeft: number
+  dailyMax: number
+  perMinute: number
+  /** The longest interview that could start now. */
+  minutes: number
+  reopens: string
+}
+
+/** The monthly credits (1 credit is 1 interview minute) and today's limit. `enabled` is false when credits aren't in use. */
+export function useCredits() {
+  return useQuery({
+    queryKey: ["credits"] as const,
+    queryFn: () => api<{ enabled: boolean; balance?: CreditBalance }>("/credits"),
+    staleTime: 15_000,
+  })
+}
+
+export type Features = { legacy: boolean; retiredOn: string; hasLegacyData: boolean }
+
+/** Which parts of the product are open. People with data in the retired parts are told, and can download it. */
+export function useFeatures() {
+  return useQuery({ queryKey: ["features"] as const, queryFn: () => api<Features>("/features"), staleTime: 5 * 60_000 })
+}
