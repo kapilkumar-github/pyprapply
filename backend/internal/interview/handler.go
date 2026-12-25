@@ -2,6 +2,7 @@ package interview
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -66,6 +67,7 @@ func (h *Handler) Register(mux *http.ServeMux, requireUser, requireVerified func
 	read("GET /api/interviews/{id}", h.get)
 	write("DELETE /api/interviews/{id}", h.delete)
 	write("POST /api/interviews/{id}/ticket", h.ticket)
+	write("POST /api/interviews/{id}/report", h.retryReport)
 	read("GET /api/interviews/{id}/events", h.events)
 }
 
@@ -241,7 +243,14 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	round, _ := Lookup(sess.Round)
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"session": sess, "turns": turns, "artifacts": arts,
+	var report json.RawMessage
+	if sess.ReportStatus == "ready" {
+		if report, err = h.store.Report(r.Context(), uid, id); err != nil {
+			h.fail(w, err)
+			return
+		}
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"session": sess, "turns": turns, "artifacts": arts, "report": report,
 		"round": roundView{Key: round.Key, Name: round.Name, Interviewer: round.Interviewer, Summary: round.Summary, Opens: round.Opens,
 			Lengths: round.Lengths, Recommended: round.Recommended, Available: true, Parts: round.Parts[sess.ChosenMinutes]}})
 }
@@ -299,3 +308,12 @@ func (h *Handler) ticket(w http.ResponseWriter, r *http.Request) {
 
 // Wait blocks until background plans finish. For tests.
 func (h *Handler) Wait() { h.jobs.Wait() }
+
+// retryReport asks for the report again after a failure. It answers 202: the worker makes it in the background.
+func (h *Handler) retryReport(w http.ResponseWriter, r *http.Request) {
+	if err := h.store.RequeueReport(r.Context(), auth.UserFrom(r.Context()).ID, r.PathValue("id")); err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusAccepted, map[string]string{"reportStatus": "pending"})
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -352,5 +353,95 @@ func TestDeleteRemovesEverything(t *testing.T) {
 		+ (select count(*) from interview_events where session_id = $1) + (select count(*) from interview_sessions where id = $1)`, s.ID).Scan(&n)
 	if n != 0 {
 		t.Fatalf("%d rows left", n)
+	}
+}
+
+func (e *env) finished(c *client, resume string, candidateText string) Session {
+	ctx := context.Background()
+	// Reports left over from other tests would be taken by the worker first; set them aside so this test sees only its own.
+	e.pool.Exec(ctx, `update interview_sessions set report_status = 'ready' where report_status in ('pending', 'running')`)
+	s := c.start(resume, 30)
+	if _, err := e.store.LoadCall(ctx, c.id, s.ID); err != nil {
+		e.t.Fatal(err)
+	}
+	e.store.AppendTurn(ctx, c.id, s.ID, Turn{Seq: 1, Role: "interviewer", Text: "Tell me about a project."})
+	e.store.AppendTurn(ctx, c.id, s.ID, Turn{Seq: 2, Role: "candidate", Text: candidateText, EndedMS: 60000})
+	if err := e.store.EndCall(ctx, c.id, s.ID, 1200, "time"); err != nil {
+		e.t.Fatal(err)
+	}
+	return s
+}
+
+func TestReportWorkerAndRoutes(t *testing.T) {
+	e := newEnv(t, open)
+	a, b := e.user(), e.user()
+	s := e.finished(a, a.resume("A"), "I led the migration and cut p99 latency from 800 ms to 120 ms. "+talk)
+	ctx := context.Background()
+	good := fakeAssessor{a: Assessment{Summary: "Solid.", Scores: []Score{{Area: "Ownership", Score: ip(4), Evidence: "I led the migration and cut p99 latency"}}}}
+	w := &ReportWorker{Store: e.store, Assessor: good, Log: slog.New(slog.DiscardHandler)}
+	var d struct {
+		Session Session
+		Report  json.RawMessage
+	}
+	a.do("GET", "/api/interviews/"+s.ID, nil, &d, 200)
+	if d.Session.ReportStatus != "pending" || d.Report != nil && string(d.Report) != "null" {
+		t.Fatalf("after the call: %+v", d.Session)
+	}
+	if !w.Once(ctx, time.Second) || w.Once(ctx, time.Second) {
+		t.Fatal("the worker must take exactly one waiting report")
+	}
+	a.do("GET", "/api/interviews/"+s.ID, nil, &d, 200)
+	var r Report
+	if d.Session.ReportStatus != "ready" || json.Unmarshal(d.Report, &r) != nil || !r.Assessed || r.Summary == "" || len(r.Scores) != 5 {
+		t.Fatalf("ready report: %+v %s", d.Session, d.Report)
+	}
+	// Another user sees nothing of it.
+	b.do("GET", "/api/interviews/"+s.ID, nil, nil, 404)
+	b.do("POST", "/api/interviews/"+s.ID+"/report", nil, nil, 404)
+}
+
+func TestReportRetryAfterFailure(t *testing.T) {
+	e := newEnv(t, open)
+	a := e.user()
+	s := e.finished(a, a.resume("A"), "I led the migration. "+talk)
+	ctx := context.Background()
+	w := &ReportWorker{Store: e.store, Assessor: fakeAssessor{err: errors.New("model down")}, Log: slog.New(slog.DiscardHandler)}
+	for i := 0; i < 3; i++ { // three attempts, then it stays failed
+		if !w.Once(ctx, time.Second) {
+			t.Fatalf("attempt %d found nothing", i+1)
+		}
+	}
+	if w.Once(ctx, time.Second) {
+		t.Fatal("a failed report must not be taken again on its own")
+	}
+	got, _ := e.store.Get(ctx, a.id, s.ID)
+	if got.ReportStatus != "failed" {
+		t.Fatalf("%+v", got)
+	}
+	a.do("POST", "/api/interviews/"+s.ID+"/report", nil, nil, 202)
+	w.Assessor = fakeAssessor{a: Assessment{Summary: "Better now."}}
+	if !w.Once(ctx, time.Second) {
+		t.Fatal("the retry wasn't picked up")
+	}
+	if got, _ = e.store.Get(ctx, a.id, s.ID); got.ReportStatus != "ready" {
+		t.Fatalf("%+v", got)
+	}
+	a.do("POST", "/api/interviews/"+s.ID+"/report", nil, nil, 404) // nothing to retry once it is ready
+}
+
+func TestStuckReportIsTakenAgain(t *testing.T) {
+	e := newEnv(t, open)
+	a := e.user()
+	s := e.finished(a, a.resume("A"), "I led the migration. "+talk)
+	ctx := context.Background()
+	if _, ok, _ := e.store.ClaimReport(ctx); !ok { // a worker takes it and dies
+		t.Fatal("nothing to claim")
+	}
+	if _, ok, _ := e.store.ClaimReport(ctx); ok {
+		t.Fatal("a running report was taken twice")
+	}
+	e.pool.Exec(ctx, `update interview_sessions set report_updated_at = now() - interval '6 minutes' where id = $1`, s.ID)
+	if _, ok, _ := e.store.ClaimReport(ctx); !ok {
+		t.Fatal("a report stuck for over five minutes must be taken again")
 	}
 }

@@ -114,6 +114,15 @@ func run(log *slog.Logger) error {
 		interviewPlanner = interview.LLMPlanner{Client: openrouter.New(cfg.InterviewOpenRouterKey, cfg.InterviewModels).WithTimeout(25 * time.Second)}
 	}
 
+	if cfg.InterviewEnabled {
+		var assessor interview.Assessor
+		if cfg.InterviewOpenRouterKey != "" {
+			assessor = interview.LLMAssessor{Client: openrouter.New(cfg.InterviewOpenRouterKey, cfg.InterviewModels).WithTimeout(100 * time.Second)}
+		}
+		worker := &interview.ReportWorker{Store: &interview.Store{DB: pool}, Assessor: assessor, Log: log}
+		go worker.Run(ctx)
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           server.New(log, pool, authSvc, renderer, parser, analyzer, planner, tutor, codeRunner, reviewer, designAI, cfg.CookieSecure, cfg.AppURL, cfg.AdminCode, cfg.ExtensionIDs, interviewCfg, interviewPlanner),

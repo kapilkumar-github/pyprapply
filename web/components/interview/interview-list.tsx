@@ -48,7 +48,7 @@ function Row({ item, onDelete }: { item: Interview; onDelete: (i: Interview) => 
   return (
     <li className="flex items-center gap-3 px-4 py-3">
       <div className="min-w-0 flex-1">
-        <Link href={`/interview/${item.id}`} className="block truncate text-sm font-semibold outline-none hover:underline focus-visible:underline">
+        <Link href={open ? `/interview/${item.id}` : `/mock-interview/${item.id}`} className="block truncate text-sm font-semibold outline-none hover:underline focus-visible:underline">
           {roundLabel(item.round)}
           {item.company && <span className="font-normal text-muted-foreground"> · {item.company}</span>}
         </Link>

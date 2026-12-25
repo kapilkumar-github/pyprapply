@@ -26,6 +26,8 @@ type Round struct {
 	Parts map[int][]Part
 	// Style is added to the interviewer's instructions.
 	Style string
+	// Areas are what the feedback report scores, each 1 to 5 or "not covered" (PRD section 8).
+	Areas []string
 }
 
 // Implemented is true when the round has parts for every length it offers.
@@ -48,11 +50,13 @@ var rounds = map[string]Round{
 		Key: "hr", Name: "HR", Interviewer: "A recruiter for the company",
 		Summary: "Your story, why you are moving, and what you expect.",
 		Opens:   "conversation", Lengths: []int{15, 30}, Recommended: 15,
+		Areas: []string{"Clarity", "Career story", "Interest and fit", "Professionalism", "Questions asked"},
 	},
 	"hiring_manager": {
 		Key: "hiring_manager", Name: "Hiring manager", Interviewer: "An engineering manager for the role",
 		Summary: "Your real projects, ownership, conflict and judgement.",
 		Opens:   "conversation", Lengths: []int{15, 30}, Recommended: 30,
+		Areas: []string{"Impact and evidence", "Ownership", "Collaboration", "Judgement", "Fit with the job"},
 		Style: "You are an engineering manager hiring for this role. You care about real projects, what the candidate personally did, impact with numbers, " +
 			"disagreements, incidents and judgement. Ask about specifics from their resume.",
 		Parts: map[int][]Part{
@@ -76,26 +80,31 @@ var rounds = map[string]Round{
 		Key: "dsa", Name: "DSA", Interviewer: "A senior engineer",
 		Summary: "One problem: approach, code, complexity and edge cases.",
 		Opens:   "code", Lengths: []int{30, 45, 60}, Recommended: 45,
+		Areas: []string{"Problem understanding", "Approach", "Complexity", "Correctness", "Communication"},
 	},
 	"lld": {
 		Key: "lld", Name: "Low-level design", Interviewer: "A senior engineer",
 		Summary: "Classes, interfaces and how the design copes with change.",
 		Opens:   "whiteboard", Lengths: []int{30, 45, 60}, Recommended: 45,
+		Areas: []string{"Model and responsibilities", "Interfaces", "Extensibility", "Edge cases and concurrency", "Communication"},
 	},
 	"hld": {
 		Key: "hld", Name: "High-level design", Interviewer: "A staff engineer",
 		Summary: "Requirements, architecture, scale and failure.",
 		Opens:   "whiteboard", Lengths: []int{30, 45, 60}, Recommended: 45,
+		Areas: []string{"Requirements", "Estimates", "Architecture", "Data", "Scaling", "Failure", "Trade-offs"},
 	},
 	"ai_engineer": {
 		Key: "ai_engineer", Name: "AI engineer", Interviewer: "An applied AI engineer",
 		Summary: "LLM applications, retrieval, evaluation and cost.",
 		Opens:   "conversation", Lengths: []int{15, 30}, Recommended: 30,
+		Areas: []string{"LLM application design", "Retrieval and data", "Evaluation", "Production concerns", "Communication"},
 	},
 	"machine_coding": {
 		Key: "machine_coding", Name: "Machine coding", Interviewer: "A senior engineer",
 		Summary: "Working code in stages, with tests and changing requirements.",
 		Opens:   "code", Lengths: []int{30, 45}, Recommended: 30,
+		Areas: []string{"Working code", "Readability", "Tests", "Handling changes", "Communication"},
 	},
 }
 

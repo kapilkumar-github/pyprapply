@@ -320,3 +320,70 @@ func (s *Store) SaveUsed(ctx context.Context, userID, id string, usedSeconds int
 	_, err := s.DB.Exec(ctx, `update interview_sessions set used_seconds = greatest(used_seconds, $3) where id = $1 and user_id = $2`, id, userID, usedSeconds)
 	return err
 }
+
+// ReportJob is an interview whose report a worker has taken.
+type ReportJob struct{ UserID, ID string }
+
+// ClaimReport takes one interview that needs a report. Several workers can run at once: a claimed interview is skipped by the others.
+// One that has been 'running' for over five minutes is taken again (its worker died), up to three attempts.
+func (s *Store) ClaimReport(ctx context.Context) (ReportJob, bool, error) {
+	var j ReportJob
+	err := s.DB.QueryRow(ctx, `update interview_sessions set report_status = 'running', report_attempts = report_attempts + 1, report_updated_at = now()
+		where id = (select id from interview_sessions
+			where status = 'ended' and report_attempts < 3
+			  and (report_status = 'pending' or (report_status = 'running' and report_updated_at < now() - interval '5 minutes'))
+			order by ended_at limit 1 for update skip locked)
+		returning user_id, id`).Scan(&j.UserID, &j.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return j, false, nil
+	}
+	return j, err == nil, err
+}
+
+// ForReport reads what a report needs.
+func (s *Store) ForReport(ctx context.Context, userID, id string) (Session, Plan, error) {
+	var plan []byte
+	var p Plan
+	sess, err := scanSession(s.DB.QueryRow(ctx, `select `+sessionCols+` from interview_sessions where id = $1 and user_id = $2`, id, userID))
+	if err != nil {
+		return sess, p, err
+	}
+	if err := s.DB.QueryRow(ctx, `select plan from interview_sessions where id = $1 and user_id = $2`, id, userID).Scan(&plan); err != nil {
+		return sess, p, err
+	}
+	if len(plan) > 0 {
+		_ = json.Unmarshal(plan, &p)
+	}
+	return sess, p, nil
+}
+
+func (s *Store) SaveReport(ctx context.Context, userID, id string, report json.RawMessage) error {
+	_, err := s.DB.Exec(ctx, `update interview_sessions set report = $3, report_status = 'ready', report_updated_at = now() where id = $1 and user_id = $2`, id, userID, report)
+	return err
+}
+
+// FailReport marks an attempt as failed: back to pending while attempts remain, failed after the third.
+func (s *Store) FailReport(ctx context.Context, userID, id string) error {
+	_, err := s.DB.Exec(ctx, `update interview_sessions set report_updated_at = now(),
+		report_status = case when report_attempts >= 3 then 'failed' else 'pending' end where id = $1 and user_id = $2 and report_status = 'running'`, id, userID)
+	return err
+}
+
+// RequeueReport lets the owner ask again after a failure.
+func (s *Store) RequeueReport(ctx context.Context, userID, id string) error {
+	tag, err := s.DB.Exec(ctx, `update interview_sessions set report_status = 'pending', report_attempts = 0, report_updated_at = now()
+		where id = $1 and user_id = $2 and status = 'ended' and report_status in ('failed', 'none')`, id, userID)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
+func (s *Store) Report(ctx context.Context, userID, id string) (json.RawMessage, error) {
+	var r []byte
+	err := s.DB.QueryRow(ctx, `select report from interview_sessions where id = $1 and user_id = $2`, id, userID).Scan(&r)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return r, err
+}

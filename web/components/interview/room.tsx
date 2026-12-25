@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation"
 import { useQueryClient } from "@tanstack/react-query"
 import { ArrowLeft, LoaderCircle } from "lucide-react"
 
-import { Ended } from "@/components/interview/ended"
 import { Live } from "@/components/interview/live"
 import { Prep } from "@/components/interview/prep"
 import { EmptyState } from "@/components/common/empty-state"
@@ -75,8 +74,7 @@ export function InterviewRoom({ id }: { id: string }) {
 
   const d = detail.data
   if (finished || d.session.status === "ended" || d.session.status === "failed") {
-    if (finished && d.session.status !== "ended") void detail.refetch()
-    return <Ended detail={d} />
+    return <ToReport id={id} />
   }
   if (call && (state.status === "live" || state.status === "dropped" || state.status === "failed")) {
     return <Live call={call} detail={d} typedOnly={typedOnly} onLeave={leave} onReconnect={reconnect} />
@@ -90,6 +88,13 @@ export function InterviewRoom({ id }: { id: string }) {
       }}
     />
   )
+}
+
+/** A finished interview lives on its report page. */
+function ToReport({ id }: { id: string }) {
+  const router = useRouter()
+  useEffect(() => router.replace(`/mock-interview/${id}`), [id, router])
+  return <Loading />
 }
 
 function Centered({ children }: { children: React.ReactNode }) {

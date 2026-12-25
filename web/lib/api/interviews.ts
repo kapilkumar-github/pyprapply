@@ -45,14 +45,40 @@ export type Interview = {
   usedSeconds: number
   startedAt: string | null
   endedAt: string | null
-  reportStatus: "none" | "pending" | "ready" | "failed"
+  reportStatus: "none" | "pending" | "running" | "ready" | "failed"
   createdAt: string
   planReady: boolean
 }
 
 export type Turn = { seq: number; role: "interviewer" | "candidate"; text: string; startedMs: number; endedMs: number; interrupted: boolean }
 export type Artifact = { tool: "notes" | "code" | "board"; version: number; content: unknown; updatedAt: string }
-export type InterviewDetail = { session: Interview; turns: Turn[]; artifacts: Artifact[]; round: RoundInfo }
+export type Score = { area: string; score: number | null; evidence?: string; note?: string }
+export type Point = { text: string; quote: string; atMs: number }
+export type Report = {
+  summary: string
+  scores: Score[]
+  worked: Point[]
+  improve: Point[]
+  tighter?: { original: string; better: string }
+  practise: string[]
+  habits: {
+    candidateWords: number
+    talkShare: number
+    answerCount: number
+    longestAnswerWords: number
+    longestAnswerSeconds: number
+    fillersPer100Words: number
+    fillerTop?: string
+    answersWithNumbers: number
+  }
+  coverage: { part: string; minutes: number; reached: boolean }[]
+  short: boolean
+  assessed: boolean
+  notice: string
+  made: string
+  dropped: number
+}
+export type InterviewDetail = { session: Interview; turns: Turn[]; artifacts: Artifact[]; round: RoundInfo; report: Report | null }
 
 export type StartInput = {
   resumeId: string
@@ -105,7 +131,13 @@ export function useInterview(id: string) {
     queryKey: keys.detail(id),
     queryFn: () => api<InterviewDetail>(`/interviews/${encodeURIComponent(id)}`),
     retry: (count, err) => !(err instanceof ApiError && err.status === 404) && count < 2,
-    refetchInterval: (q) => (q.state.data?.session.status === "draft" ? 1500 : false),
+    // Poll while the questions are being prepared, and while the report is being written after the interview.
+    refetchInterval: (q) => {
+      const s = q.state.data?.session
+      if (!s) return false
+      if (s.status === "draft") return 1500
+      return s.status === "ended" && (s.reportStatus === "pending" || s.reportStatus === "running") ? 2500 : false
+    },
   })
 }
 
@@ -122,6 +154,14 @@ export function useDeleteInterview() {
   return useMutation({
     mutationFn: (id: string) => api<void>(`/interviews/${encodeURIComponent(id)}`, "DELETE"),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
+  })
+}
+
+export function useRetryReport(id: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<{ reportStatus: string }>(`/interviews/${encodeURIComponent(id)}/report`, "POST"),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.detail(id) }),
   })
 }
 
