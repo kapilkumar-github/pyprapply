@@ -18,7 +18,7 @@ const STEPS = [
 ] as const
 
 const idle: CallState = {
-  status: "idle", phase: "listening", queuePosition: 0, lines: [], remainingMs: null, limitMs: 0, error: null, muted: false, notice: null, endReason: null, saved: {}, events: [],
+  status: "idle", phase: "listening", queuePosition: 0, lines: [], remainingMs: null, limitMs: 0, error: null, muted: false, notice: null, endReason: null, saved: {}, suggested: null, events: [],
 }
 
 /**

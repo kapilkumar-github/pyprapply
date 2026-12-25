@@ -129,7 +129,7 @@ func hldChecks(b Board, q Question) []Finding {
 	needs := append(append([]Need{}, commonHLD...), q.Needs...)
 	for _, n := range needs {
 		if len(b.matching(n.Any)) == 0 {
-			out = append(out, Finding{Rule: "missing-part", Kind: "missing", Component: n.Name, Text: "Nothing on the board looks like: " + n.Name + ".",
+			out = append(out, Finding{Rule: "missing-part", Kind: "missing", Component: n.Name, Text: "Nothing on the board looks like this part: " + strings.ToLower(n.Name) + ".",
 				Prompt: "Where does " + strings.ToLower(n.Name) + " happen in your design?"})
 		}
 	}
@@ -199,7 +199,7 @@ func lldChecks(b Board, q Question) []Finding {
 	var out []Finding
 	for _, en := range q.Entities {
 		if len(b.matching(en.Any)) == 0 {
-			out = append(out, Finding{Rule: "missing-entity", Kind: "missing", Component: en.Name, Text: "No class looks like: " + en.Name + ".", Prompt: "Where is " + strings.ToLower(en.Name) + " in your model?"})
+			out = append(out, Finding{Rule: "missing-entity", Kind: "missing", Component: en.Name, Text: "No class looks like this one: " + strings.ToLower(en.Name) + ".", Prompt: "Where is " + strings.ToLower(en.Name) + " in your model?"})
 		}
 	}
 	degree := map[string]int{}

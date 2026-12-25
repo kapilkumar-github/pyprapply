@@ -54,6 +54,9 @@ export type Turn = { seq: number; role: "interviewer" | "candidate"; text: strin
 export type Artifact = { tool: "notes" | "code" | "board"; version: number; content: unknown; updatedAt: string }
 export type Score = { area: string; score: number | null; evidence?: string; note?: string }
 export type Point = { text: string; quote: string; atMs: number }
+export type Finding = { rule: string; kind: "ask" | "missing" | "risky" | "error"; component?: string; elementIds?: string[]; text: string; prompt: string; number: number }
+export type DesignNote = { kind: "works" | "missing" | "risky" | "error"; component?: string; text: string; elementIds?: string[]; number: number }
+export type BoardReport = { scene: { elements: unknown[] }; findings: Finding[]; notes: DesignNote[]; text: string }
 export type Report = {
   summary: string
   scores: Score[]
@@ -72,13 +75,15 @@ export type Report = {
     answersWithNumbers: number
   }
   coverage: { part: string; minutes: number; reached: boolean }[]
+  board?: BoardReport
   short: boolean
   assessed: boolean
   notice: string
   made: string
   dropped: number
 }
-export type InterviewDetail = { session: Interview; turns: Turn[]; artifacts: Artifact[]; round: RoundInfo; report: Report | null }
+export type Question = { title: string; statement: string }
+export type InterviewDetail = { session: Interview; turns: Turn[]; artifacts: Artifact[]; round: RoundInfo; report: Report | null; question: Question | null }
 
 export type StartInput = {
   resumeId: string

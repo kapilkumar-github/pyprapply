@@ -868,10 +868,6 @@ func (s *Session) finish(ctx context.Context, reason string) string {
 		s.speakClosing(ctx)
 	}
 	used := int(s.elapsed().Seconds())
-	if reason != "disconnected" {
-		_ = s.send(Frame{Type: MsgState, Value: "ended"})
-		_ = s.send(Frame{Type: MsgEnded, Reason: reason})
-	}
 	s.event("call_end", map[string]any{"reason": reason})
 	ev := s.takeEvents()
 	s.persistFn(true, func(c context.Context) {
@@ -887,6 +883,11 @@ func (s *Session) finish(ctx context.Context, reason string) string {
 	close(s.persistQ)
 	s.pqMu.Unlock()
 	s.persistW.Wait()
+	// Only now tell the browser: when it asks the server for the interview, it must already be ended.
+	if reason != "disconnected" {
+		_ = s.send(Frame{Type: MsgState, Value: "ended"})
+		_ = s.send(Frame{Type: MsgEnded, Reason: reason})
+	}
 	if c, ok := s.vad.(io.Closer); ok {
 		_ = c.Close()
 	}

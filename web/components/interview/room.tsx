@@ -110,7 +110,23 @@ export function InterviewRoom({ id }: { id: string }) {
 /** A finished interview lives on its report page. */
 function ToReport({ id }: { id: string }) {
   const router = useRouter()
-  useEffect(() => router.replace(`/mock-interview/${id}`), [id, router])
+  const qc = useQueryClient()
+  useEffect(() => {
+    let live = true
+    ;(async () => {
+      // Leave only once the server says the interview is over, so the report page never opens on a stale "still running".
+      for (let i = 0; i < 8 && live; i++) {
+        await qc.invalidateQueries({ queryKey: ["interviews", id] })
+        const d = qc.getQueryData<{ session: { status: string } }>(["interviews", id])
+        if (d && d.session.status !== "live" && d.session.status !== "ready") break
+        await new Promise((r) => setTimeout(r, 500))
+      }
+      if (live) router.replace(`/mock-interview/${id}`)
+    })()
+    return () => {
+      live = false
+    }
+  }, [id, qc, router])
   return <Loading />
 }
 

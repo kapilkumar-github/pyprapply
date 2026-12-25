@@ -1,12 +1,14 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Activity, AlertTriangle, ArrowLeft, MessagesSquare, NotebookPen, WifiOff } from "lucide-react"
+import { Activity, AlertTriangle, ArrowLeft, Code2, MessagesSquare, NotebookPen, PenTool, WifiOff } from "lucide-react"
 import { toast } from "sonner"
 
 import { CameraButton, CameraTile } from "@/components/interview/camera-tile"
 import { Captions } from "@/components/interview/captions"
 import { EngineRoom } from "@/components/interview/engine-room"
+import { ScratchCode } from "@/components/interview/scratch-code"
+import { Whiteboard } from "@/components/interview/whiteboard"
 import { Controls } from "@/components/interview/controls"
 import { Presence } from "@/components/interview/presence"
 import { RichTextEditor, type RichTextValue } from "@/components/editor/rich-text-editor"
@@ -29,7 +31,15 @@ import type { Camera } from "@/lib/interview/camera"
 import { formatClock, useCall } from "@/lib/interview/use-call"
 import { cn } from "@/lib/utils"
 
-type Tool = "conversation" | "notes" | "engine"
+type Tool = "conversation" | "notes" | "code" | "board" | "engine"
+
+const TOOLS: { id: Tool; label: string; icon: React.ReactNode }[] = [
+  { id: "conversation", label: "Conversation", icon: <MessagesSquare /> },
+  { id: "notes", label: "Notes", icon: <NotebookPen /> },
+  { id: "code", label: "Code", icon: <Code2 /> },
+  { id: "board", label: "Whiteboard", icon: <PenTool /> },
+  { id: "engine", label: "Engine room", icon: <Activity /> },
+]
 
 /** The call itself: the interviewer, captions, the clock, a notes tool, and the controls. */
 export function Live({
@@ -48,14 +58,20 @@ export function Live({
   onReconnect: () => void
 }) {
   const state = useCall(call)
-  const [tool, setTool] = useState<Tool>("conversation")
+  // The round decides which tool opens first. Tools that have been opened stay mounted, hidden, so the cursor, zoom and undo are exactly as left.
+  const first: Tool = detail.round.opens === "code" ? "code" : detail.round.opens === "whiteboard" ? "board" : "conversation"
+  const [tool, setTool] = useState<Tool>(first)
+  const [opened, setOpened] = useState<Set<Tool>>(new Set([first]))
   const [leaving, setLeaving] = useState(false)
   const { session } = detail
 
   const open = (t: Tool) => {
     setTool(t)
+    setOpened((o) => new Set(o).add(t))
     call.tool(t)
+    if (state.suggested === t) call.dismissSuggestion()
   }
+  const art = (name: string) => detail.artifacts.find((a) => a.tool === name)
 
   // Quiet notices at 5 minutes and 1 minute left.
   useEffect(() => {
@@ -112,29 +128,27 @@ export function Live({
 
       <div className="flex min-h-0 flex-1 flex-col-reverse md:flex-row">
         <nav aria-label="Tools" className="flex shrink-0 items-center justify-center gap-1 border-t bg-card p-1.5 md:w-14 md:flex-col md:justify-start md:border-t-0 md:border-r md:pt-3">
-          {(
-            [
-              { id: "conversation", label: "Conversation", icon: <MessagesSquare /> },
-              { id: "notes", label: "Notes", icon: <NotebookPen /> },
-              { id: "engine", label: "Engine room", icon: <Activity /> },
-            ] as const
-          ).map((t) => (
+          {TOOLS.map((t) => (
             <Tooltip key={t.id}>
               <TooltipTrigger asChild>
-                <Button type="button" size="icon" variant={tool === t.id ? "secondary" : "ghost"} aria-label={t.label} aria-pressed={tool === t.id} onClick={() => open(t.id)}>
+                <Button type="button" size="icon" variant={tool === t.id ? "secondary" : "ghost"} aria-label={t.label} aria-pressed={tool === t.id} onClick={() => open(t.id)} className="relative">
                   {t.icon}
+                  {state.suggested === t.id && tool !== t.id && (
+                    <span aria-hidden className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-primary ring-2 ring-card motion-safe:animate-pulse" />
+                  )}
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="right">{t.label}</TooltipContent>
+              <TooltipContent side="right">{t.id === state.suggested && tool !== t.id ? `${t.label}: the interviewer suggests this` : t.label}</TooltipContent>
             </Tooltip>
           ))}
         </nav>
 
-        {tool === "engine" ? (
+        {tool === "engine" && (
           <main className="min-h-0 flex-1 overflow-y-auto">
             <EngineRoom events={state.events} live />
           </main>
-        ) : tool === "conversation" ? (
+        )}
+        {tool === "conversation" && (
           <main className="relative flex min-h-0 flex-1 flex-col items-center justify-between gap-4 overflow-hidden px-4 py-6">
             <div className="flex flex-1 flex-col items-center justify-center gap-8">
               <Presence call={call} phase={state.phase} />
@@ -149,12 +163,20 @@ export function Live({
             </div>
             <CameraTile camera={camera} className="absolute right-4 bottom-28 z-10 md:bottom-6" />
           </main>
-        ) : (
+        )}
+        {(tool === "notes" || tool === "code" || tool === "board") && (
           <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-            <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
-              <Notes call={call} detail={detail} saved={state.saved.notes ?? 0} />
+            <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 sm:p-6">
+              {detail.question && <QuestionCard title={detail.question.title} statement={detail.question.statement} />}
+              <div className={tool === "notes" ? "min-h-0 flex-1" : "hidden"}>{opened.has("notes") && <Notes call={call} detail={detail} saved={state.saved.notes ?? 0} />}</div>
+              <div className={tool === "code" ? "min-h-0 flex-1" : "hidden"}>
+                {opened.has("code") && <ScratchCode call={call} initial={(art("code")?.content as { language?: string; source?: string } | undefined) ?? null} startVersion={art("code")?.version ?? 0} />}
+              </div>
+              <div className={tool === "board" ? "min-h-[28rem] flex-1" : "hidden"}>
+                {opened.has("board") && <Whiteboard call={call} initial={art("board")?.content ?? null} startVersion={art("board")?.version ?? 0} />}
+              </div>
             </main>
-            <aside className="flex shrink-0 flex-col gap-4 border-t bg-card p-4 md:w-80 md:border-t-0 md:border-l">
+            <aside className="flex shrink-0 flex-col gap-4 border-t bg-card p-4 md:max-h-full md:w-80 md:overflow-y-auto md:border-t-0 md:border-l">
               <div className="flex items-center gap-4">
                 <Presence call={call} phase={state.phase} size="sm" />
               </div>
@@ -179,6 +201,16 @@ export function Live({
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  )
+}
+
+/** What the round asks. It is the question only: what a good answer covers stays on the server. */
+function QuestionCard({ title, statement }: { title: string; statement: string }) {
+  return (
+    <section className="rounded-xl border bg-card p-4 shadow-xs" aria-label="The question">
+      <h2 className="text-sm font-semibold">{title}</h2>
+      <p className="mt-1 max-w-prose text-sm text-muted-foreground">{statement}</p>
+    </section>
   )
 }
 

@@ -7,6 +7,7 @@ import { ArrowLeft, ChevronDown, LoaderCircle, RotateCcw, Trash2 } from "lucide-
 import { toast } from "sonner"
 
 import { EmptyState } from "@/components/common/empty-state"
+import { BoardReportView } from "@/components/interview/board-report"
 import { EngineRoom } from "@/components/interview/engine-room"
 import { StartInterviewPanel } from "@/components/interview/start-panel"
 import {
@@ -229,6 +230,8 @@ function ReportBody({ report: raw }: { report: Report }) {
         <p className="max-w-prose text-[15px] leading-relaxed">{report.summary}</p>
         {!report.assessed && !report.short && <p className="text-sm text-muted-foreground">The written assessment wasn&apos;t available, so only the counted parts are shown below.</p>}
       </section>
+
+      {report.board && <BoardReportView board={report.board} />}
 
       {report.short ? null : (
         <>
