@@ -32,11 +32,23 @@ func New(key string, models []string) *Client {
 	return &Client{key: key, models: models, http: &http.Client{Timeout: 100 * time.Second}, url: chatURL}
 }
 
-// WithURL points the client at another chat completions address. For tests, and for providers that speak the same protocol.
+// WithURL points the client at another chat completions address. For tests, and for providers that speak the same protocol
+// (a local Ollama, for example). An empty address keeps OpenRouter.
 func (c *Client) WithURL(u string) *Client {
 	cp := *c
-	cp.url = u
+	if u != "" {
+		cp.url = u
+	}
 	return &cp
+}
+
+// setModels names the model(s) in a request body. OpenRouter takes a fallback list in "models"; other providers take one "model".
+func (c *Client) setModels(payload map[string]any) {
+	if c.url == chatURL {
+		payload["models"] = c.models
+		return
+	}
+	payload["model"] = c.models[0]
 }
 
 // WithTimeout returns a client that waits up to d for a reply. Long generations (whole coding problems) need more than the default.
@@ -56,7 +68,6 @@ type Request struct {
 // ChatJSON sends req and decodes the model's JSON object reply into dst.
 func (c *Client) ChatJSON(ctx context.Context, req Request, dst any) error {
 	payload := map[string]any{
-		"models": c.models,
 		"messages": []map[string]any{
 			{"role": "system", "content": req.System},
 			{"role": "user", "content": req.User},
@@ -64,6 +75,7 @@ func (c *Client) ChatJSON(ctx context.Context, req Request, dst any) error {
 		"response_format": map[string]any{"type": "json_object"},
 		"temperature":     0,
 	}
+	c.setModels(payload)
 	if len(req.Plugins) > 0 {
 		payload["plugins"] = req.Plugins
 	}

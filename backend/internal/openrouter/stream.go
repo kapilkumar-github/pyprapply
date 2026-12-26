@@ -40,11 +40,11 @@ type Usage struct {
 // A non-nil error from onText stops the stream and is returned.
 func (c *Client) Stream(ctx context.Context, req StreamRequest, onText func(string) error) (Usage, error) {
 	payload := map[string]any{
-		"models":      c.models,
 		"messages":    req.Messages,
 		"stream":      true,
 		"temperature": 0.7,
 	}
+	c.setModels(payload)
 	if req.MaxTokens > 0 {
 		payload["max_tokens"] = req.MaxTokens
 	}

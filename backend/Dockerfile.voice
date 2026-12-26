@@ -1,0 +1,19 @@
+# Voice service (cmd/voice): live interview calls. Needs the speech models mounted at /models (scripts/voice-models.sh).
+FROM golang:1.27-trixie AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/voice ./cmd/voice \
+ && mkdir -p /out/lib && cp -r "$(go list -m -f '{{.Dir}}' github.com/k2-fsa/sherpa-onnx-go-linux)/lib/x86_64-unknown-linux-gnu/." /out/lib/
+
+FROM debian:trixie-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates tini ffmpeg libstdc++6 \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --uid 10002 --create-home --shell /usr/sbin/nologin voice
+COPY --from=build /out/voice /usr/local/bin/voice
+COPY --from=build /out/lib/ /usr/local/lib/sherpa/
+ENV LD_LIBRARY_PATH=/usr/local/lib/sherpa HOME=/tmp
+USER voice
+ENTRYPOINT ["tini", "--", "/usr/local/bin/voice"]

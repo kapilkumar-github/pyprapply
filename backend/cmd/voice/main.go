@@ -113,8 +113,8 @@ func buildEngines(cfg config.Config) (voice.Engines, error) {
 			models2 = []string{"deepseek/deepseek-v4.1-flash-1214", "qwen/qwen4-35b-a3b"}
 		}
 		e.LLM = voice.OpenRouterConductor{
-			Primary: openrouter.New(cfg.InterviewOpenRouterKey, models2[:1]).WithTimeout(60 * time.Second),
-			Backup:  openrouter.New(cfg.InterviewOpenRouterKey, models2[len(models2)-1:]).WithTimeout(60 * time.Second),
+			Primary: openrouter.New(cfg.InterviewOpenRouterKey, models2[:1]).WithURL(cfg.InterviewLLMURL).WithTimeout(60 * time.Second),
+			Backup:  openrouter.New(cfg.InterviewOpenRouterKey, models2[len(models2)-1:]).WithURL(cfg.InterviewLLMURL).WithTimeout(60 * time.Second),
 		}
 	default:
 		return e, errors.New("VOICE_ENGINE must be fake or sherpa")

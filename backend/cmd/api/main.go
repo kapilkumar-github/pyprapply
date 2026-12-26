@@ -91,13 +91,13 @@ func run(log *slog.Logger) error {
 		PriceIn: cfg.InterviewMaxPriceIn, PriceOut: cfg.InterviewMaxPriceOut}
 	var interviewPlanner interview.Planner = interview.Fallback{}
 	if cfg.InterviewOpenRouterKey != "" {
-		interviewPlanner = interview.LLMPlanner{Client: openrouter.New(cfg.InterviewOpenRouterKey, cfg.InterviewModels).WithTimeout(25 * time.Second)}
+		interviewPlanner = interview.LLMPlanner{Client: openrouter.New(cfg.InterviewOpenRouterKey, cfg.InterviewModels).WithURL(cfg.InterviewLLMURL).WithTimeout(25 * time.Second)}
 	}
 
 	if cfg.InterviewEnabled {
 		var assessor interview.Assessor
 		if cfg.InterviewOpenRouterKey != "" {
-			assessor = interview.LLMAssessor{Client: openrouter.New(cfg.InterviewOpenRouterKey, cfg.InterviewModels).WithTimeout(100 * time.Second)}
+			assessor = interview.LLMAssessor{Client: openrouter.New(cfg.InterviewOpenRouterKey, cfg.InterviewModels).WithURL(cfg.InterviewLLMURL).WithTimeout(100 * time.Second)}
 		}
 		worker := &interview.ReportWorker{Store: interviewStore, Assessor: assessor, Log: log}
 		go worker.Run(ctx)
