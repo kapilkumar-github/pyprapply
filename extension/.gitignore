@@ -1,6 +1,0 @@
-node_modules
-.output
-.wxt
-.env.local
-*.zip
-.output-sideload

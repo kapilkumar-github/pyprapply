@@ -19,6 +19,7 @@ const (
 	WrongAnswer  = "wrong_answer"
 	RuntimeError = "runtime_error"
 	TimeLimit    = "time_limit"
+	CompileError = "compile_error"
 )
 
 // TestResult is the outcome of one test. Input, Expected, Stdout and Error are for visible tests only (see redact).
@@ -50,6 +51,8 @@ type Stored struct {
 	Tests    []Test
 }
 
+// interviewLanguages are the languages a code round's stdin/stdout problems may use: whatever the remote runner offers. The practice
+// playground still lists only runner.Languages.
 func languagesFor(problemLanguage string) []string {
 	if problemLanguage == LangStdio {
 		return runner.Languages
@@ -91,7 +94,7 @@ func (o Output) Redact() Output {
 // Judge runs a program against a problem's tests. Run mode (submit false) checks the visible tests only.
 // The result has full detail for every test it ran: callers redact before sending it to a learner.
 func Judge(ctx context.Context, r runner.Runner, p Stored, language, source string, submit bool) (Output, error) {
-	if !slices.Contains(languagesFor(p.Language), language) {
+	if !slices.Contains(languagesFor(p.Language), language) && !(p.Language == LangStdio && slices.Contains(runner.AllLanguages, language)) {
 		return Output{}, errors.New("unsupported language")
 	}
 	var tests []Test
@@ -125,6 +128,12 @@ func judgeStdio(ctx context.Context, r runner.Runner, tests []Test, language, so
 		switch x.Verdict {
 		case runner.TimeLimit:
 			tr.Verdict = TimeLimit
+		case runner.CompileError:
+			tr.Verdict = CompileError
+			tr.Error = x.Stderr
+		case runner.MemoryLimit, runner.OutputLimit:
+			tr.Verdict = RuntimeError
+			tr.Error = x.Stderr
 		case runner.RuntimeError:
 			tr.Verdict = RuntimeError
 			tr.Error = x.Stderr

@@ -61,8 +61,11 @@ func TestJudgeStdio(t *testing.T) {
 			t.Errorf("%s: %+v", src, o.Tests[0])
 		}
 	}
-	if _, err := Judge(context.Background(), runner.Fake(upper), p, "python", "x", false); err == nil {
+	if _, err := Judge(context.Background(), runner.Fake(upper), p, "cobol", "x", false); err == nil {
 		t.Error("unknown language must be refused")
+	}
+	if _, err := Judge(context.Background(), runner.Fake(upper), p, "python", "x", false); err != nil {
+		t.Errorf("a stdin/stdout problem may be solved in any language the runner service offers: %v", err)
 	}
 }
 

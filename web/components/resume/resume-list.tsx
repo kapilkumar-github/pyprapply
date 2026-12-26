@@ -140,11 +140,7 @@ export function ResumeList() {
   return (
     <div className="mx-auto w-full max-w-7xl space-y-6 p-4 sm:p-6 lg:p-8">
       <PageHeader
-        eyebrow={
-          <>
-            Workspace <span className="text-border">/</span> {user.name}
-          </>
-        }
+        eyebrow={user.name}
         title="Resumes"
         description="Keep a tailored resume for each kind of role you apply to."
         actions={

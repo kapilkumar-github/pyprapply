@@ -5,7 +5,7 @@ A user must never see or change another user's data. Everything stored for a use
 
 In the Go backend (`backend/internal/*`):
 - Every handler gets the user from `auth.UserFrom(r.Context())` behind `requireUser` / `requireVerified`.
-- Every query on a per-user table either filters by `user_id` or runs only after an owner check on its parent: `owns` / `Load(ctx, db, userID, id)` / `lockWorkspace` (workspaces), `ownsWorkspace` (mcq, codeprob, machine, design), `ownedSession` (machine coding), `lockJob` / `loadDetail(userID)` (job tracker), `jobs.Store.Get(id, owner)` (background jobs).
+- Every query on a per-user table either filters by `user_id` or runs only after an owner check on its parent: `resume.Load(ctx, db, userID, id)` (resumes), `interview.Store` methods that take the user id (interviews, credits, runs), `jobs.Store.Get(id, owner)` (background jobs).
 - Public routes are only the shared-resume pages (`publicResume`, `publicPDF`, by slug, only when the owner made it public) and `renderData` (signed short-lived token).
 - Admin numbers (`/api/admin/stats`) are totals only, behind the admin code.
 

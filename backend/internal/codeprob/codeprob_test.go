@@ -11,7 +11,7 @@ func goodRaw() Raw {
 }
 
 func TestCheck(t *testing.T) {
-	s := Spec{"node-js", KindMachine, "nodejs", RunnerServer}
+	s := Spec{Topic: "node-js", Kind: KindMachine, Language: "nodejs", Runner: RunnerServer}
 	if err := check(s, goodRaw()); err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestCheck(t *testing.T) {
 			t.Errorf("%s should be rejected", name)
 		}
 	}
-	html := Spec{"html-and-css", KindMachine, "html", RunnerBrowser}
+	html := Spec{Topic: "html-and-css", Kind: KindMachine, Language: "html", Runner: RunnerBrowser}
 	if check(html, goodRaw()) == nil {
 		t.Error("an html problem needs index.html, style.css and script.js")
 	}
@@ -44,15 +44,5 @@ func TestCheck(t *testing.T) {
 func TestHashTitle(t *testing.T) {
 	if hashTitle("dsa", "Two Sum!") != hashTitle("dsa", "two  sum") || hashTitle("dsa", "a") == hashTitle("machine_coding", "a") {
 		t.Error("hash ignores case and punctuation, and separates kinds")
-	}
-}
-
-func TestAttemptValidate(t *testing.T) {
-	ok := AttemptInput{Files: Files{"index.js": "x"}, Passed: 1, Total: 2}
-	if len(ok.validate()) != 0 {
-		t.Fatal("valid attempt rejected")
-	}
-	if len((AttemptInput{Files: Files{"index.js": "x"}, Passed: 3, Total: 2}).validate()) == 0 {
-		t.Error("passed > total must fail")
 	}
 }

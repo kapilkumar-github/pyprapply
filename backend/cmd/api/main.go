@@ -14,17 +14,15 @@ import (
 
 	"pypr/backend/internal/auth"
 	"pypr/backend/internal/config"
+	"pypr/backend/internal/credits"
 	"pypr/backend/internal/db"
-	"pypr/backend/internal/design"
 	"pypr/backend/internal/email"
-	"pypr/backend/internal/jobmatch"
-	"pypr/backend/internal/machine"
-	"pypr/backend/internal/mcq"
+	"pypr/backend/internal/interview"
+	"pypr/backend/internal/openrouter"
 	"pypr/backend/internal/pdf"
 	"pypr/backend/internal/resumeparse"
 	"pypr/backend/internal/runner"
 	"pypr/backend/internal/server"
-	"pypr/backend/internal/workspace"
 )
 
 func main() {
@@ -72,32 +70,10 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	analyzer, err := jobmatch.New(cfg.AIProvider, cfg.OpenRouterKey, cfg.OpenRouterModels)
-	if err != nil {
-		return err
-	}
-	planner, err := workspace.NewPlanner(cfg.AIProvider, cfg.OpenRouterKey, cfg.OpenRouterModels)
-	if err != nil {
-		return err
-	}
-
-	tutor, err := mcq.NewGenerator(cfg.AIProvider, cfg.OpenRouterKey, cfg.OpenRouterModels)
-	if err != nil {
-		return err
-	}
-	if err := mcq.Sync(ctx, pool); err != nil {
-		return err
-	}
-
-	reviewer, err := machine.NewReviewer(cfg.AIProvider, cfg.OpenRouterKey, cfg.OpenRouterModels)
-	if err != nil {
-		return err
-	}
-	designAI, err := design.NewEvaluator(cfg.AIProvider, cfg.OpenRouterKey, cfg.OpenRouterModels)
-	if err != nil {
-		return err
-	}
 	var codeRunner runner.Runner // nil keeps the server-side languages off
+	if cfg.CodeRunner == "remote" {
+		codeRunner = runner.NewRemote(cfg.RunnerURL, cfg.RunnerToken)
+	}
 	if cfg.CodeRunner == "docker" {
 		d := runner.NewDocker(cfg.CodeRunnerImage)
 		if err := d.Ensure(ctx); err != nil {
@@ -106,9 +82,27 @@ func run(log *slog.Logger) error {
 		codeRunner = d
 	}
 
+	interviewStore := &interview.Store{DB: pool, Ledger: &credits.Ledger{DB: pool, Cfg: credits.Config{FreeMonthly: cfg.CreditsFreeMonthly, DailyMax: cfg.CreditsDailyMax, PerMinute: cfg.CreditsPerMinute, MinStart: 3}},
+		Budget: &credits.Budget{DB: pool, Cap: cfg.InterviewDailyBudget}}
+	interviewCfg := interview.Config{Enabled: cfg.InterviewEnabled, Rounds: cfg.InterviewRounds, AllowEmails: cfg.InterviewAllowEmails, VoiceURL: cfg.VoicePublicURL, CodeRounds: codeRunner != nil,
+		PriceIn: cfg.InterviewMaxPriceIn, PriceOut: cfg.InterviewMaxPriceOut}
+	var interviewPlanner interview.Planner = interview.Fallback{}
+	if cfg.InterviewOpenRouterKey != "" {
+		interviewPlanner = interview.LLMPlanner{Client: openrouter.New(cfg.InterviewOpenRouterKey, cfg.InterviewModels).WithTimeout(25 * time.Second)}
+	}
+
+	if cfg.InterviewEnabled {
+		var assessor interview.Assessor
+		if cfg.InterviewOpenRouterKey != "" {
+			assessor = interview.LLMAssessor{Client: openrouter.New(cfg.InterviewOpenRouterKey, cfg.InterviewModels).WithTimeout(100 * time.Second)}
+		}
+		worker := &interview.ReportWorker{Store: interviewStore, Assessor: assessor, Log: log}
+		go worker.Run(ctx)
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           server.New(log, pool, authSvc, renderer, parser, analyzer, planner, tutor, codeRunner, reviewer, designAI, cfg.CookieSecure, cfg.AppURL, cfg.AdminCode, cfg.ExtensionIDs),
+		Handler:           server.New(log, pool, authSvc, renderer, parser, codeRunner, cfg.CookieSecure, cfg.AppURL, cfg.AdminCode, interviewStore, interviewCfg, interviewPlanner),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,

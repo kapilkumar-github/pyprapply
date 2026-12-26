@@ -22,7 +22,6 @@ import (
 	"pypr/backend/internal/codeprob"
 	"pypr/backend/internal/config"
 	"pypr/backend/internal/db"
-	"pypr/backend/internal/mcq"
 	"pypr/backend/internal/openrouter"
 	"pypr/backend/internal/runner"
 )
@@ -61,22 +60,15 @@ func run(topic string, count, conc int) error {
 		return err
 	}
 	defer pool.Close()
-	if err := mcq.Sync(ctx, pool); err != nil {
-		return err
-	}
 	writer := codeprob.OpenRouter{Client: openrouter.New(cfg.OpenRouterKey, cfg.OpenRouterModels)}
 
 	var specs []codeprob.Spec
 	if strings.EqualFold(topic, "all") {
 		specs = codeprob.Specs
 	} else {
-		t, ok := mcq.TopicByKeyOrName(topic)
+		s, ok := codeprob.SpecByKeyOrName(topic)
 		if !ok {
 			return fmt.Errorf("unknown topic %q", topic)
-		}
-		s, ok := codeprob.SpecFor(t.Key, "")
-		if !ok {
-			return fmt.Errorf("topic %s has no coding problems yet", t.Key)
 		}
 		specs = []codeprob.Spec{s}
 	}
@@ -104,8 +96,7 @@ func run(topic string, count, conc int) error {
 	}
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	for _, s := range specs {
-		t, _ := mcq.TopicByKeyOrName(s.Topic)
-		n, err := codeprob.Generate(ctx, pool, writer, verifier, codeprob.Options{Spec: s, TopicName: t.Name, Target: count, Concurrency: conc, Log: log.Info})
+		n, err := codeprob.Generate(ctx, pool, writer, verifier, codeprob.Options{Spec: s, TopicName: s.Name, Target: count, Concurrency: conc, Log: log.Info})
 		fmt.Printf("%s: added %d\n", s.Topic, n)
 		if err != nil {
 			return fmt.Errorf("%s: %w", s.Topic, err)

@@ -24,6 +24,7 @@ import (
 // Spec says what a topic's problems look like.
 type Spec struct {
 	Topic    string
+	Name     string
 	Kind     string
 	Language string
 	Runner   string
@@ -32,17 +33,27 @@ type Spec struct {
 // Specs lists the topics that have coding problems. Only JavaScript and HTML + CSS run in the browser;
 // Node.js, TypeScript and DSA run on the server runner. DSA problems read stdin and print stdout and are solved in JavaScript or TypeScript.
 var Specs = []Spec{
-	{"node-js", KindMachine, "nodejs", RunnerServer},
-	{"javascript", KindMachine, "javascript", RunnerBrowser},
-	{"typescript", KindMachine, "typescript", RunnerServer},
-	{"html-and-css", KindMachine, "html", RunnerBrowser},
-	{"data-structures-and-algorithms", KindDSA, LangStdio, RunnerServer},
+	{"node-js", "Node.js", KindMachine, "nodejs", RunnerServer},
+	{"javascript", "JavaScript", KindMachine, "javascript", RunnerBrowser},
+	{"typescript", "TypeScript", KindMachine, "typescript", RunnerServer},
+	{"html-and-css", "HTML and CSS", KindMachine, "html", RunnerBrowser},
+	{"data-structures-and-algorithms", "Data structures and algorithms", KindDSA, LangStdio, RunnerServer},
 }
 
 func SpecFor(topic, kind string) (Spec, bool) {
 	for _, s := range Specs {
 		if s.Topic == topic && (kind == "" || s.Kind == kind) {
 			return s, true
+		}
+	}
+	return Spec{}, false
+}
+
+// SpecByKeyOrName finds a spec by its key ("node-js") or its name ("Node.js"), ignoring case.
+func SpecByKeyOrName(s string) (Spec, bool) {
+	for _, sp := range Specs {
+		if strings.EqualFold(sp.Topic, s) || strings.EqualFold(sp.Name, s) {
+			return sp, true
 		}
 	}
 	return Spec{}, false

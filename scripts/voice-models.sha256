@@ -1,0 +1,17 @@
+10ff414106a038ce7e9e0126c6461e4dc8a86efaa89dc91d2009d69fe635e339  ./kokoro-en-v0_19/model.onnx
+4f31c71282d14af4e926cd12462078fe9d20d00c589e63fe2750a8f56d6d7f7b  ./kokoro-en-v0_19/tokens.txt
+a372c67b056ef0b695c375d39b99630d23fb07ad4c8d87aa32a19a62fca523ad  ./kokoro-en-v0_19/voices.bin
+e0530c5031c03c5dc957edfc6d72582c2246e9b4566643ff67eeb03610c11641  ./kokoro-int8-en-v0_19/model.int8.onnx
+4f31c71282d14af4e926cd12462078fe9d20d00c589e63fe2750a8f56d6d7f7b  ./kokoro-int8-en-v0_19/tokens.txt
+a372c67b056ef0b695c375d39b99630d23fb07ad4c8d87aa32a19a62fca523ad  ./kokoro-int8-en-v0_19/voices.bin
+f7162ad6db2dbef16cfaeaa7f945b9d7dd9c1b8d472f6aca82f2273d185e4d41  ./sherpa-onnx-whisper-base.en/base.en-decoder.int8.onnx
+4f49d5d76f95e6f6da717e3d50e271f21fd2ecac10b7dc566ba6b14924c68792  ./sherpa-onnx-whisper-base.en/base.en-decoder.onnx
+ef6b936f4c9b1d90a3b68634b60c4ed8576b26172b33c2535ec0e933c9edb823  ./sherpa-onnx-whisper-base.en/base.en-encoder.int8.onnx
+f7eebd67fd79ede97c822439a3d88035ec26ac573db5e8a2a5dd45027e39c22c  ./sherpa-onnx-whisper-base.en/base.en-encoder.onnx
+306cd27f03c1a714eca7108e03d66b7dc042abe8c258b44c199a7ed9838dd930  ./sherpa-onnx-whisper-base.en/base.en-tokens.txt
+710ccf890e10f3faa15f51ec346081a2723c9f3adb6e4da81c6573a5a6f877fb  ./sherpa-onnx-whisper-small.en/small.en-decoder.int8.onnx
+619aa554c30f6440d1c087e72695a65b2d9cfdfb415ef7152d652c2685ee4cc3  ./sherpa-onnx-whisper-small.en/small.en-decoder.onnx
+8bdac288f369aa94ee2194059238c465ed82ea9d47ee8fa4a8c0a891873e462f  ./sherpa-onnx-whisper-small.en/small.en-encoder.int8.onnx
+e6e3d58bc6600d54f18b982a800c3cb56c62b014da127ef4adb175e6d28f2702  ./sherpa-onnx-whisper-small.en/small.en-encoder.onnx
+306cd27f03c1a714eca7108e03d66b7dc042abe8c258b44c199a7ed9838dd930  ./sherpa-onnx-whisper-small.en/small.en-tokens.txt
+9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6  ./silero_vad.onnx

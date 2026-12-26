@@ -4,7 +4,11 @@ import { useEffect, useRef } from "react"
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands"
 import { css } from "@codemirror/lang-css"
 import { html } from "@codemirror/lang-html"
+import { cpp } from "@codemirror/lang-cpp"
+import { go } from "@codemirror/lang-go"
+import { java } from "@codemirror/lang-java"
 import { javascript } from "@codemirror/lang-javascript"
+import { python } from "@codemirror/lang-python"
 import { bracketMatching, HighlightStyle, indentOnInput, syntaxHighlighting } from "@codemirror/language"
 import { EditorState, type Extension } from "@codemirror/state"
 import { tags as t } from "@lezer/highlight"
@@ -13,6 +17,10 @@ import { drawSelection, EditorView, highlightActiveLine, keymap, lineNumbers } f
 function languageFor(file: string): Extension {
   if (file.endsWith(".html")) return html()
   if (file.endsWith(".css")) return css()
+  if (file.endsWith(".py")) return python()
+  if (file.endsWith(".cpp") || file.endsWith(".cc") || file.endsWith(".h")) return cpp()
+  if (file.endsWith(".java")) return java()
+  if (file.endsWith(".go")) return go()
   return javascript({ typescript: file.endsWith(".ts") })
 }
 

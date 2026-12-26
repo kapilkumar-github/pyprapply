@@ -6,8 +6,6 @@ import {
   CloudCheck,
   Eye,
   FileText,
-  GraduationCap,
-  SquareKanban,
   Upload,
   type LucideIcon,
 } from "lucide-react"
@@ -16,6 +14,7 @@ import { FloatingIcons } from "@/components/brand/floating-icons"
 import { BuiltBy } from "@/components/brand/built-by"
 import { Logo } from "@/components/brand/logo"
 import { IconTile } from "@/components/common/icon-tile"
+import { Presence } from "@/components/interview/presence"
 import { Metric, ResumeMock, type ResumeMockData } from "@/components/landing/resume-mock"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -94,6 +93,10 @@ const operations: ResumeMockData = {
   skills: ["Platform", "CI/CD", "Hiring", "Observability"],
 }
 
+// Read when the site is built, as the feature settings are everywhere else: rebuild to change it.
+// INTERVIEWS_PUBLIC="true" says the mock interviews are open to everyone rather than "coming soon".
+const interviewsLive = process.env.INTERVIEWS_PUBLIC === "true"
+
 const highlights = ["Free to start", "ATS-friendly templates", "Light and dark themes"]
 
 const features: { icon: LucideIcon; title: string; description: string; subtext?: string; soon?: boolean }[] = [
@@ -104,31 +107,16 @@ const features: { icon: LucideIcon; title: string; description: string; subtext?
     subtext: "Upload your existing resume (PDF or Word) and AI fills in every section.",
   },
   {
-    icon: GraduationCap,
-    title: "Interview prep",
-    description: "Study material tailored to your profession. Starting with Software Engineer.",
-  },
-  {
     icon: BotMessageSquare,
     title: "AI mock interview",
-    description: "Practice realistic interviews and get structured feedback on every answer.",
-    soon: true,
-  },
-  {
-    icon: SquareKanban,
-    title: "Job tracker",
-    description: "Keep every application, contact and deadline on one board.",
-    soon: true,
+    description: interviewsLive
+      ? "Talk an interview through out loud, with a whiteboard or code editor when the round needs one. Get a report that quotes your own answers."
+      : "Practice realistic interviews and get structured feedback on every answer.",
+    soon: !interviewsLive,
   },
 ]
 
-const professions = [
-  { name: "Software Engineer", live: true },
-  { name: "Product Manager" },
-  { name: "Data Scientist" },
-  { name: "Designer" },
-  { name: "Engineering Manager" },
-]
+const rounds = ["Hiring manager", "HR", "System design", "Class design", "DSA", "Machine coding", "AI engineer"]
 
 function FloatingChip({
   icon: Icon,
@@ -179,7 +167,7 @@ export default function LandingPage() {
         <section className="mx-auto flex max-w-7xl flex-col items-center px-6 pt-14 pb-24 text-center lg:px-12 lg:pt-20">
           <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-primary/25 bg-card px-4 py-1.5 shadow-xs">
             <span className="size-2 animate-pulse rounded-full bg-primary" />
-            <span className="text-xs font-bold text-accent-foreground">Resume builder + interview prep</span>
+            <span className="text-xs font-bold text-accent-foreground">Resume builder + mock interviews</span>
           </div>
 
           <h1 className="mb-6 max-w-5xl text-4xl leading-[1.1] font-extrabold tracking-tight sm:text-5xl">
@@ -189,7 +177,7 @@ export default function LandingPage() {
             </span>
           </h1>
           <p className="mb-10 max-w-2xl text-base leading-relaxed text-muted-foreground">
-            A focused resume builder made for recruiter screens, with interview prep tailored to your profession.
+            A focused resume builder made for recruiter screens, and spoken mock interviews that give feedback on your own words.
           </p>
 
           <div className="mb-5 flex w-full max-w-md flex-col items-center justify-center gap-3 sm:max-w-none sm:flex-row">
@@ -235,27 +223,40 @@ export default function LandingPage() {
             </div>
           </div>
 
-          <div className="flex w-full max-w-4xl flex-col items-center pt-12">
-            <p className="mb-5 text-[11px] font-bold tracking-widest text-muted-foreground uppercase">
-              Interview prep tailored to your profession
-            </p>
-            <ul className="flex flex-wrap items-center justify-center gap-2">
-              {professions.map((p) => (
-                <li key={p.name}>
-                  <Badge
-                    variant={p.live ? "default" : "outline"}
-                    className={p.live ? "h-7 px-3" : "h-7 px-3 text-muted-foreground"}
-                  >
-                    {p.name}
-                    {!p.live && <span className="text-[10px] font-normal">· soon</span>}
-                  </Badge>
-                </li>
-              ))}
-            </ul>
-          </div>
         </section>
 
-        <section className="mx-auto grid max-w-7xl gap-4 px-6 pb-24 sm:grid-cols-2 lg:grid-cols-4 lg:px-12">
+        {interviewsLive && (
+          <section className="mx-auto grid max-w-7xl items-center gap-10 px-6 pb-24 lg:grid-cols-2 lg:px-12" aria-labelledby="mock-h">
+            <div className="space-y-5">
+              <h2 id="mock-h" className="text-3xl font-extrabold tracking-tight">
+                Practise the interview, out loud.
+              </h2>
+              <p className="max-w-xl text-base leading-relaxed text-muted-foreground">
+                The interviewer speaks, listens, and follows up on what you actually said. For design and coding rounds you get a whiteboard or a code editor that it can see. Afterwards, a report
+                shows each score next to your own words, so you can tell what to change.
+              </p>
+              <ul className="flex flex-wrap gap-2">
+                {rounds.map((r) => (
+                  <li key={r}>
+                    <Badge variant="outline" className="h-7 px-3">
+                      {r}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+              <Button asChild className="rounded-full px-6">
+                <Link href="/signup">
+                  Try a mock interview <ArrowRight data-icon="inline-end" />
+                </Link>
+              </Button>
+            </div>
+            <div aria-hidden className="grid min-h-72 place-items-center rounded-xl border bg-card p-8 shadow-xs">
+              <Presence call={null} phase="listening" />
+            </div>
+          </section>
+        )}
+
+        <section className={`mx-auto grid max-w-7xl gap-4 px-6 pb-24 sm:grid-cols-2 lg:px-12 lg:grid-cols-2`}>
           {features.map((f) => (
             <Card key={f.title} className="shadow-xs">
               <CardHeader className="gap-3">
@@ -278,15 +279,6 @@ export default function LandingPage() {
         </section>
       </main>
 
-      {process.env.NODE_ENV !== "production" && (
-        <section className="border-t bg-muted/40 py-4 text-sm">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-6">
-            <span className="font-semibold">Dev only: Chrome extension</span>
-            <a className="underline" href="/dev-downloads/extension/sideload" download>Sideload ZIP (fixed ID, load unpacked)</a>
-            <a className="underline" href="/dev-downloads/extension/store" download>Web Store ZIP</a>
-          </div>
-        </section>
-      )}
       <footer className="border-t py-10">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-6 sm:flex-row lg:px-12">
           <Logo size="sm" />
