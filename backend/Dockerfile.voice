@@ -10,10 +10,11 @@ RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/voice ./cmd/voice 
 FROM debian:trixie-slim
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates tini ffmpeg libstdc++6 \
- && rm -rf /var/lib/apt/lists/* \
- && useradd --uid 10002 --create-home --shell /usr/sbin/nologin voice
+ && rm -rf /var/lib/apt/lists/*
+# ffmpeg's packages already create a "voice" group, so the user gets another name.
+RUN useradd --uid 10002 --create-home --shell /usr/sbin/nologin callsvc
 COPY --from=build /out/voice /usr/local/bin/voice
 COPY --from=build /out/lib/ /usr/local/lib/sherpa/
 ENV LD_LIBRARY_PATH=/usr/local/lib/sherpa HOME=/tmp
-USER voice
+USER callsvc
 ENTRYPOINT ["tini", "--", "/usr/local/bin/voice"]
