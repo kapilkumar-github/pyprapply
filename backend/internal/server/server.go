@@ -16,7 +16,7 @@ import (
 	"pypr/backend/internal/runner"
 )
 
-func New(log *slog.Logger, db *pgxpool.Pool, authSvc *auth.Service, renderer pdf.Renderer, parser resumeparse.Parser, codeRunner runner.Runner, cookieSecure bool, appURL, adminCode string, extensionIDs []string, interviewStore *interview.Store, interviewCfg interview.Config, interviewPlanner interview.Planner) http.Handler {
+func New(log *slog.Logger, db *pgxpool.Pool, authSvc *auth.Service, renderer pdf.Renderer, parser resumeparse.Parser, codeRunner runner.Runner, cookieSecure bool, appURL, adminCode string, interviewStore *interview.Store, interviewCfg interview.Config, interviewPlanner interview.Planner) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		if err := db.Ping(r.Context()); err != nil {
@@ -28,7 +28,6 @@ func New(log *slog.Logger, db *pgxpool.Pool, authSvc *auth.Service, renderer pdf
 
 	authHandler := auth.NewHandler(authSvc, log, cookieSecure)
 	authHandler.Register(mux)
-	auth.NewExt(db, log, extensionIDs).Register(mux, authHandler)
 	resume.NewHandler(db, log, renderer, parser, appURL).Register(mux, authHandler.RequireUser, authHandler.RequireVerified)
 	interview.NewHandler(interviewStore, log, interviewCfg, interviewPlanner).WithRunner(codeRunner).Register(mux, authHandler.RequireUser, authHandler.RequireVerified)
 	admin.NewHandler(db, log, adminCode).Register(mux)

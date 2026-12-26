@@ -1,10 +1,16 @@
 -- +goose Up
--- The product is now resumes and mock interviews. Workspaces, practice tests, the job tracker and job match are gone
+-- The product is now resumes and mock interviews. Workspaces, practice tests, the job tracker, job match and the
+-- browser extension are gone
 -- from the code, and so is their data. Nothing here touches resumes, users, sessions or the interview tables.
 -- code_problems and mc_problems stay: they are the problem banks that coding rounds draw from.
 
 -- Coding problems keep their topic as plain text; the topic list that used to hold it is going away.
 alter table code_problems drop constraint code_problems_topic_key_fkey;
+
+-- The browser extension is gone too: its sessions, its one-time codes and the marker that told them apart.
+delete from sessions where kind = 'extension';
+alter table sessions drop column kind;
+drop table extension_codes;
 
 -- Children first.
 drop table activity_completions;

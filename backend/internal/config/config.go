@@ -46,8 +46,6 @@ type Config struct {
 	InterviewDailyBudget float64 // USD a day for free interviews; 0 turns the limit off
 	InterviewMaxPriceIn  float64 // USD per million prompt tokens: the price ceiling sent to OpenRouter
 	InterviewMaxPriceOut float64
-	// ExtensionIDs are the browser extension IDs allowed to connect to an account (EXTENSION_IDS, comma separated).
-	ExtensionIDs []string
 }
 
 func Load() (Config, error) {
@@ -84,11 +82,6 @@ func Load() (Config, error) {
 	}
 	if c.CodeRunner == "remote" && (c.RunnerURL == "" || c.RunnerToken == "") {
 		return c, errors.New("CODE_RUNNER=remote needs RUNNER_URL and RUNNER_TOKEN")
-	}
-	for _, id := range strings.Split(os.Getenv("EXTENSION_IDS"), ",") {
-		if id = strings.TrimSpace(id); id != "" {
-			c.ExtensionIDs = append(c.ExtensionIDs, id)
-		}
 	}
 	enabled, err := strconv.ParseBool(envOr("INTERVIEW_ENABLED", "false"))
 	if err != nil {

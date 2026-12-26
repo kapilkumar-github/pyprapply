@@ -102,7 +102,7 @@ func run(log *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           server.New(log, pool, authSvc, renderer, parser, codeRunner, cfg.CookieSecure, cfg.AppURL, cfg.AdminCode, cfg.ExtensionIDs, interviewStore, interviewCfg, interviewPlanner),
+		Handler:           server.New(log, pool, authSvc, renderer, parser, codeRunner, cfg.CookieSecure, cfg.AppURL, cfg.AdminCode, interviewStore, interviewCfg, interviewPlanner),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,

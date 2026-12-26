@@ -224,8 +224,9 @@ Decision: workspaces, practice tests, coding practice, machine coding practice, 
 What went:
 - Backend: `internal/workspace`, `tracker`, `jobmatch`, `design`, `mcq`, `export`, `cmd/kbgen`, the practice handlers in `codeprob` and `machine`, the `LEGACY_FEATURES` setting and `/api/features`.
 - Web: the workspace, job tracker, job match, test, code, machine and design pages and components, the legacy notice, "Job keyword match" in the builder's Check panel, the "Prepare for a role" links, the React Flow dependency, and the landing page conditions.
-- Data: migration `00021_remove_legacy.sql` drops the 24 tables and one function. It cannot be reversed: its down step stops with an error. `code_problems.topic_key` loses its foreign key and stays as text.
+- The Chrome extension: the `extension/` project, `auth/ext.go` (`/api/ext/*`), bearer-token sign-in, the `/extension/connect` page, the dev download route, the `EXTENSION_IDS` setting and `docs/extension.md`.
+- Data: migration `00021_remove_legacy.sql` drops the 24 tables and one function, the `extension_codes` table, the extension sessions and `sessions.kind`. It cannot be reversed: its down step stops with an error. `code_problems.topic_key` loses its foreign key and stays as text.
 
-What stays: resumes, the interview tables, the credit tables, `code_problems` and `mc_problems` (the banks that coding rounds use), the extension connection (`extension_codes`, `/api/ext/token`) and `internal/jobs` (resume import).
+What stays: resumes, the interview tables, the credit tables, `code_problems` and `mc_problems` (the banks that coding rounds use) and `internal/jobs` (resume import).
 
 How it was checked: the production database was dumped read-only, restored into a fresh Postgres, every table's row count matched, and migrations 00017 to 00021 were applied to a copy of that restore. Users, resumes, versions, sessions, downloads and feedback had the same counts afterwards.

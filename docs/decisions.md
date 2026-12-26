@@ -41,8 +41,8 @@
   interviews. Nobody was using the removed features, so there was no notice period, no export and no hidden stage: the code went
   and migration 00021 dropped the tables. Before it ran, the production database was dumped read-only and restored into a fresh Postgres, and the
   migration was rehearsed on that copy. The problem banks (`code_problems`, `mc_problems`) stay because coding rounds draw from them;
-  `code_problems.topic_key` is now plain text. The browser extension stays for now (see `docs/extension.md`). D16 to D21 below
-  describe features that no longer exist and are kept as history.
+  `code_problems.topic_key` is now plain text. The Chrome extension was removed in the same change: its code, `extension_codes`, the extension sessions
+  and the bearer-token sign-in, which only it used. D16 to D21 below describe features that no longer exist and are kept as history.
 - **D23 Interviews: what the server owns.** The clock, the parts of the interview and their minutes, the ticket check and the
   contact-detail removal are on the server; the model and the browser can't change them. A ticket lasts 60 seconds, works once, and
   only its hash is stored. The call is a WebSocket to a separate binary (`cmd/voice`) because it needs cgo and the speech
