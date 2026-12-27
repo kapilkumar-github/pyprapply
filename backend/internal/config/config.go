@@ -39,6 +39,8 @@ type Config struct {
 	// InterviewOpenRouterKey is a separate key from OpenRouterKey, so a used-up cap can't break the other AI features.
 	InterviewOpenRouterKey string
 	InterviewModels        []string
+	// InterviewLLMURL replaces OpenRouter's chat address for interviews (a local Ollama, for example). Empty keeps OpenRouter.
+	InterviewLLMURL string
 	// Credits and cost limits (PRD sections 9 and 14). All amounts are starting guesses kept in settings.
 	CreditsFreeMonthly   int
 	CreditsDailyMax      int
@@ -95,6 +97,7 @@ func Load() (Config, error) {
 	c.VoicePublicURL = os.Getenv("VOICE_PUBLIC_URL")
 	c.InterviewOpenRouterKey = os.Getenv("INTERVIEW_OPENROUTER_API_KEY")
 	c.InterviewModels = splitList(os.Getenv("INTERVIEW_MODELS"))
+	c.InterviewLLMURL = os.Getenv("INTERVIEW_LLM_URL")
 	for _, n := range []struct {
 		key string
 		def int
