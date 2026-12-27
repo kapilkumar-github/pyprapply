@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -36,4 +37,20 @@ func wait(t *testing.T, s *Store[int], id string) Job[int] {
 	}
 	t.Fatal("job didn't finish")
 	return Job[int]{}
+}
+
+func TestPanicBecomesJobError(t *testing.T) {
+	s := NewStore[int]()
+	id := s.Go("u1", func() (int, error) { panic("boom") })
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if j, _ := s.Get(id, "u1"); j.Done {
+			if j.Err == nil || !strings.Contains(j.Err.Error(), "boom") {
+				t.Fatalf("err = %v", j.Err)
+			}
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("job never finished")
 }

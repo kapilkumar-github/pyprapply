@@ -145,6 +145,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, h.log, err)
 		return
 	}
+	httpx.Event(r.Context(), h.log, "resume.created", "resume", res.ID)
 	httpx.WriteJSON(w, http.StatusCreated, res)
 }
 
@@ -206,6 +207,7 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
 	if h.notFound(w, err) {
 		return
 	}
+	httpx.Event(r.Context(), h.log, "resume.deleted", "resume", r.PathValue("id"))
 	w.WriteHeader(http.StatusNoContent)
 }
 

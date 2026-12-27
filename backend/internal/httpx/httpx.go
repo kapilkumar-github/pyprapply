@@ -2,12 +2,16 @@
 package httpx
 
 import (
+	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"mime"
 	"net/http"
+	"runtime/debug"
+	"sync/atomic"
 	"time"
 )
 
@@ -87,6 +91,8 @@ func RequireJSON(next http.Handler) http.Handler {
 type statusRecorder struct {
 	http.ResponseWriter
 	status int
+	bytes  int
+	reqID  string
 }
 
 func (s *statusRecorder) WriteHeader(code int) {
@@ -94,22 +100,110 @@ func (s *statusRecorder) WriteHeader(code int) {
 	s.ResponseWriter.WriteHeader(code)
 }
 
+func (s *statusRecorder) Write(b []byte) (int, error) {
+	n, err := s.ResponseWriter.Write(b)
+	s.bytes += n
+	return n, err
+}
+
+// Unwrap lets http.ResponseController reach the real writer (flush, deadlines).
+func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
+
+// RequestID returns the id of the request w answers, for correlating error logs with the request line.
+func (s *statusRecorder) RequestID() string { return s.reqID }
+
+// reqInfo is the per-request log context. Handlers fill in the user once it is known.
+type reqInfo struct {
+	id   string
+	user atomic.Pointer[string]
+}
+
+type reqInfoKey struct{}
+
+func infoFrom(ctx context.Context) *reqInfo {
+	i, _ := ctx.Value(reqInfoKey{}).(*reqInfo)
+	return i
+}
+
+// SetUser records the signed-in user on the request log line and on every Event of the request.
+func SetUser(ctx context.Context, id string) {
+	if i := infoFrom(ctx); i != nil {
+		i.user.Store(&id)
+	}
+}
+
+// RequestID returns the id of the request ctx belongs to, or "" outside a request.
+func RequestID(ctx context.Context) string {
+	if i := infoFrom(ctx); i != nil {
+		return i.id
+	}
+	return ""
+}
+
+func (i *reqInfo) userID() string {
+	if u := i.user.Load(); u != nil {
+		return *u
+	}
+	return ""
+}
+
+// Event logs one business event ("auth.login", "resume.pdf"...). It carries the request id and user, never
+// emails, names, tokens or document text. kv are extra slog key/value pairs.
+func Event(ctx context.Context, log *slog.Logger, name string, kv ...any) {
+	log.Log(ctx, slog.LevelInfo, "event", append([]any{"event", name, "req", RequestID(ctx), "user", userOf(ctx)}, kv...)...)
+}
+
+// EventWarn is Event for expected failures a person may need to look at (a rejected login, a failed import).
+func EventWarn(ctx context.Context, log *slog.Logger, name string, kv ...any) {
+	log.Log(ctx, slog.LevelWarn, "event", append([]any{"event", name, "req", RequestID(ctx), "user", userOf(ctx)}, kv...)...)
+}
+
+func userOf(ctx context.Context) string {
+	if i := infoFrom(ctx); i != nil {
+		return i.userID()
+	}
+	return ""
+}
+
+func newRequestID() string { return rand.Text()[:12] }
+
+// Logging logs one line per request (level follows the status: 5xx error, 4xx warn), recovers panics with a stack,
+// and gives every request an id that is also returned in the X-Request-Id header.
 func Logging(log *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		info := &reqInfo{id: newRequestID()}
+		r = r.WithContext(context.WithValue(r.Context(), reqInfoKey{}, info))
+		w.Header().Set("X-Request-Id", info.id)
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK, reqID: info.id}
 		defer func() {
 			if p := recover(); p != nil {
-				log.Error("panic", "err", p, "path", r.URL.Path)
+				log.Error("panic", "req", info.id, "user", info.userID(), "err", p, "path", r.URL.Path, "stack", string(debug.Stack()))
 				WriteError(rec, http.StatusInternalServerError, "internal", "Something went wrong.")
 			}
-			log.Info("request", "method", r.Method, "path", r.URL.Path, "status", rec.status, "dur", time.Since(start))
+			level := slog.LevelInfo
+			switch {
+			case rec.status >= 500:
+				level = slog.LevelError
+			case rec.status >= 400:
+				level = slog.LevelWarn
+			}
+			route := r.Pattern // set by the mux on this same request
+			if route == "" {
+				route = "unmatched"
+			}
+			log.Log(r.Context(), level, "request", "req", info.id, "method", r.Method, "route", route, "path", r.URL.Path,
+				"status", rec.status, "dur", time.Since(start), "bytes", rec.bytes, "user", info.userID())
 		}()
 		next.ServeHTTP(rec, r)
 	})
 }
 
 func Internal(w http.ResponseWriter, log *slog.Logger, err error) {
-	log.Error("internal error", "err", err)
+	req := ""
+	if r, ok := w.(interface{ RequestID() string }); ok {
+		req = r.RequestID()
+	}
+	log.Error("internal error", "req", req, "err", err)
 	WriteError(w, http.StatusInternalServerError, "internal", "Something went wrong.")
 }

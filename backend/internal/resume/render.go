@@ -119,15 +119,17 @@ func (h *Handler) publicPDF(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) writePDF(w http.ResponseWriter, r *http.Request, c renderClaim, kind string) {
 	c.Expires = time.Now().Add(renderTTL)
 	link := fmt.Sprintf("%s/print/%s?token=%s", h.appURL, url.PathEscape(c.ResumeID), url.QueryEscape(h.tokens.sign(c)))
+	start := time.Now()
 	out, err := h.pdf.Render(r.Context(), link)
 	if err != nil {
-		h.log.Error("pdf render failed", "resume", c.ResumeID, "err", err)
+		h.log.Error("pdf render failed", "req", httpx.RequestID(r.Context()), "user", auth.UserFrom(r.Context()).ID, "kind", kind, "resume", c.ResumeID, "dur", time.Since(start), "err", err)
 		httpx.WriteError(w, http.StatusBadGateway, "pdf_failed", "Couldn't create the PDF. Try again.")
 		return
 	}
 	if _, err := h.db.Exec(r.Context(), `insert into download_events (resume_id, kind) values ($1, $2)`, c.ResumeID, kind); err != nil {
 		h.log.Error("record download failed", "resume", c.ResumeID, "err", err)
 	}
+	httpx.Event(r.Context(), h.log, "resume.pdf", "kind", kind, "resume", c.ResumeID, "dur", time.Since(start), "pdf_bytes", len(out))
 	w.Header().Set("Content-Type", "application/pdf")
 	w.Header().Set("Content-Disposition", `attachment; filename="resume.pdf"`)
 	w.Header().Set("Cache-Control", "no-store")

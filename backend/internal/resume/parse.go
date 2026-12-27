@@ -56,6 +56,7 @@ func (h *Handler) startImport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	doc := resumeparse.Document{Name: in.FileName, MIME: kind, Data: data}
+	httpx.Event(r.Context(), h.log, "resume.import_started", "mime", kind, "file_bytes", len(data))
 	id := h.imports.Go(user.ID, func() (resumeparse.Parsed, error) { return h.runImport(user.ID, doc) })
 	httpx.WriteJSON(w, http.StatusAccepted, map[string]string{"id": id})
 }

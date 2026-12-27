@@ -17,6 +17,7 @@ import (
 	"pypr/backend/internal/credits"
 	"pypr/backend/internal/db"
 	"pypr/backend/internal/email"
+	"pypr/backend/internal/httpx"
 	"pypr/backend/internal/interview"
 	"pypr/backend/internal/openrouter"
 	"pypr/backend/internal/pdf"
@@ -26,7 +27,9 @@ import (
 )
 
 func main() {
-	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	_ = godotenv.Load() // optional .env for local development; run() reads the rest of the config
+	log := httpx.NewLogger(os.Stdout, os.Getenv("LOG_FORMAT"))
+	slog.SetDefault(log) // background jobs log through the default logger
 	if err := run(log); err != nil {
 		log.Error("fatal", "err", err)
 		os.Exit(1)

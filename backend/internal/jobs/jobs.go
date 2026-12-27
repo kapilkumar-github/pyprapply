@@ -4,6 +4,9 @@ package jobs
 
 import (
 	"crypto/rand"
+	"fmt"
+	"log/slog"
+	"runtime/debug"
 	"sync"
 	"time"
 )
@@ -44,7 +47,14 @@ func (s *Store[T]) Go(owner string, work func() (T, error)) string {
 	s.mu.Unlock()
 
 	go func() {
-		result, err := work()
+		start := time.Now()
+		result, err := run(id, owner, work)
+		// Job ids are random and the owner is a user id (plus a workspace id): nothing here identifies a person.
+		if err != nil {
+			slog.Warn("job failed", "job", id, "owner", owner, "dur", time.Since(start), "err", err)
+		} else {
+			slog.Info("job done", "job", id, "owner", owner, "dur", time.Since(start))
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if e := s.jobs[id]; e != nil {
@@ -52,6 +62,17 @@ func (s *Store[T]) Go(owner string, work func() (T, error)) string {
 		}
 	}()
 	return id
+}
+
+// run calls work and turns a panic into an error, so one bad job cannot take the API down.
+func run[T any](id, owner string, work func() (T, error)) (result T, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			slog.Error("job panic", "job", id, "owner", owner, "err", p, "stack", string(debug.Stack()))
+			err = fmt.Errorf("job panicked: %v", p)
+		}
+	}()
+	return work()
 }
 
 // Get returns owner's job, or false when it doesn't exist, expired or belongs to someone else.

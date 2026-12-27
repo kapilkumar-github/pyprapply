@@ -8,6 +8,7 @@ import (
 
 	"pypr/backend/internal/admin"
 	"pypr/backend/internal/auth"
+	"pypr/backend/internal/feedback"
 	"pypr/backend/internal/httpx"
 	"pypr/backend/internal/interview"
 	"pypr/backend/internal/pdf"
@@ -30,6 +31,7 @@ func New(log *slog.Logger, db *pgxpool.Pool, authSvc *auth.Service, renderer pdf
 	authHandler.Register(mux)
 	resume.NewHandler(db, log, renderer, parser, appURL).Register(mux, authHandler.RequireUser, authHandler.RequireVerified)
 	interview.NewHandler(interviewStore, log, interviewCfg, interviewPlanner).WithRunner(codeRunner).Register(mux, authHandler.RequireUser, authHandler.RequireVerified)
+	feedback.NewHandler(db, log).Register(mux, authHandler.RequireUser)
 	admin.NewHandler(db, log, adminCode).Register(mux)
 
 	return httpx.Logging(log, httpx.RequireJSON(mux))
