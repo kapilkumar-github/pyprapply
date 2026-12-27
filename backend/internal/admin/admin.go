@@ -27,6 +27,7 @@ func NewHandler(db *pgxpool.Pool, log *slog.Logger, code string) *Handler {
 
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/stats", h.stats)
+	mux.HandleFunc("GET /api/admin/watch", h.watch)
 	mux.HandleFunc("GET /api/admin/feedback", h.pendingFeedback)
 	mux.HandleFunc("POST /api/admin/feedback/{id}/issue", h.linkFeedback)
 }
@@ -41,12 +42,7 @@ func (h *Handler) authorized(r *http.Request) bool {
 }
 
 func (h *Handler) stats(w http.ResponseWriter, r *http.Request) {
-	if !h.limit.Allow(clientIP(r)) {
-		httpx.WriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many attempts. Try again later.")
-		return
-	}
-	if !h.authorized(r) {
-		httpx.WriteError(w, http.StatusUnauthorized, "invalid_code", "Invalid code.")
+	if !h.guard(w, r) {
 		return
 	}
 	s, err := h.load(r)

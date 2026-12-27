@@ -58,3 +58,17 @@ func TestMaskEmail(t *testing.T) {
 		}
 	}
 }
+
+// The dashboard refreshes by itself, so a correct code must never use up the limit: only wrong codes count.
+func TestCorrectCodeIsNeverThrottled(t *testing.T) {
+	h := NewHandler(nil, nil, "secret")
+	for i := 0; i < 40; i++ {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/api/admin/stats", nil)
+		req.Header.Set("X-Admin-Code", "secret")
+		req.Header.Set("CF-Connecting-IP", "5.5.5.5")
+		if !h.guard(rec, req) {
+			t.Fatalf("request %d refused with %d", i, rec.Code)
+		}
+	}
+}

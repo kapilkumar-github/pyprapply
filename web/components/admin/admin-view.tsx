@@ -9,9 +9,12 @@ import { SubmitButton } from "@/components/common/submit-button"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ApiError } from "@/lib/api/client"
-import { useAdminStats, type AdminStats } from "@/lib/api/admin"
+import { useAdminStats, useAdminWatch, type AdminStats, type WatchRange } from "@/lib/api/admin"
 import { cn } from "@/lib/utils"
+
+import { WatchView } from "./watch-view"
 
 const KEY = "pypr:admin-code"
 const subscribe = (cb: () => void) => {
@@ -68,24 +71,30 @@ function CodePrompt({ onSubmit, error }: { onSubmit: (code: string) => void; err
   )
 }
 
-function Dashboard({ code, onCode }: { code: string; onCode: (code: string) => void }) {
-  const stats = useAdminStats(code)
+type Tab = "overview" | "interviews"
 
-  if (stats.error instanceof ApiError && (stats.error.status === 401 || stats.error.status === 429)) {
+function Dashboard({ code, onCode }: { code: string; onCode: (code: string) => void }) {
+  const [tab, setTab] = useState<Tab>("interviews")
+  const [days, setDays] = useState<WatchRange>(30)
+  const stats = useAdminStats(code)
+  const watch = useAdminWatch(code, days, tab === "interviews")
+  const active = tab === "interviews" ? watch : stats
+
+  const err = [stats.error, watch.error].find((e) => e instanceof ApiError && (e.status === 401 || e.status === 429))
+  if (err instanceof ApiError) {
     // Wrong code (or too many tries): ask again and show what the backend said.
-    return <CodePrompt error={stats.error.message} onSubmit={onCode} />
+    return <CodePrompt error={err.message} onSubmit={onCode} />
   }
 
   return (
     <main className="mx-auto w-full max-w-7xl space-y-6 p-4 sm:p-6 lg:p-8">
       <PageHeader
-        eyebrow="Monitoring"
         title="Admin"
         description={stats.data ? `Updated ${new Date(stats.data.updatedAt).toLocaleTimeString()}` : "Loading…"}
         actions={
           <>
-            <Button variant="outline" size="sm" onClick={() => stats.refetch()} disabled={stats.isFetching}>
-              <RefreshCw className={cn(stats.isFetching && "animate-spin")} data-icon="inline-start" />
+            <Button variant="outline" size="sm" onClick={() => active.refetch()} disabled={active.isFetching}>
+              <RefreshCw className={cn(active.isFetching && "animate-spin motion-reduce:animate-none")} data-icon="inline-start" />
               Refresh
             </Button>
             <Button variant="ghost" size="sm" onClick={() => onCode("")}>
@@ -95,7 +104,15 @@ function Dashboard({ code, onCode }: { code: string; onCode: (code: string) => v
           </>
         }
       />
-      {stats.isError ? (
+      <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
+        <TabsList aria-label="Admin sections">
+          <TabsTrigger value="interviews">Interviews</TabsTrigger>
+          <TabsTrigger value="overview">Product</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      {tab === "interviews" ? (
+        <WatchView query={watch} days={days} onDays={setDays} />
+      ) : stats.isError ? (
         <p className="rounded-xl border bg-card p-6 text-sm text-muted-foreground">Couldn&apos;t load stats. Try refreshing.</p>
       ) : stats.data ? (
         <Content s={stats.data} />
