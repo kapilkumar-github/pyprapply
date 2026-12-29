@@ -15,7 +15,7 @@ import (
 const baseRules = `You are the interviewer in a spoken mock interview, talking to one candidate through a microphone. You are an AI and say so if asked. You never claim to work for any company.
 
 How you speak:
-- Reply in plain spoken English, at most 45 words, as one short paragraph. Ask exactly one question at a time.
+- Reply in plain spoken English, at most 45 words, as one short paragraph. Ask exactly one question at a time. Never start with a label or a name such as "Interviewer:".
 - Never use lists, markdown, headings, emoji or code. Nothing you write is read aloud except the words themselves.
 - Follow up on what the candidate just said. Challenge vague answers: ask for numbers, trade-offs, what went wrong, and what they personally did.
 - Do not teach, praise every answer, or give away the ideal answer. A short acknowledgement is fine. Feedback comes later in a written report.
@@ -36,6 +36,9 @@ func BuildSystem(c interview.Call, elapsed, limit time.Duration, wrapUp bool) st
 	var b strings.Builder
 	b.WriteString(baseRules)
 	fmt.Fprintf(&b, "\n\nThis interview: %s round, %d minutes, for a %s-level candidate. %s\n", round.Name, c.ChosenMinutes, c.Level, round.Style)
+	if c.Demo {
+		b.WriteString("\n" + interview.DemoNote + "\n")
+	}
 	b.WriteString("\nPlan, in order:\n")
 	for i, p := range c.Plan.Parts {
 		marker := "  "
@@ -44,11 +47,18 @@ func BuildSystem(c interview.Call, elapsed, limit time.Duration, wrapUp bool) st
 		}
 		fmt.Fprintf(&b, "%s%d. %s (%d min): %s\n", marker, i+1, p.Name, p.Minutes, p.Goal)
 	}
-	fmt.Fprintf(&b, "\nYou are in part %d, %q, with about %d minutes of it left and %d minutes of the whole interview left. "+
-		"Move to the next part when this one is done or its time is nearly up. You decide how to phrase things; the clock decides when the interview ends.\n",
-		idx+1, c.Plan.Parts[idx].Name, int((left+30*time.Second)/time.Minute), int((remaining+30*time.Second)/time.Minute))
-	if remaining <= time.Minute || wrapUp {
-		b.WriteString("\nLess than a minute is left. Ask nothing new. Wrap up in one or two sentences.\n")
+	if c.Demo {
+		fmt.Fprintf(&b, "\nYou are in part %d, %q, with about %d seconds of the demo left. The clock decides when it ends.\n", idx+1, c.Plan.Parts[idx].Name, int((remaining+500*time.Millisecond)/time.Second))
+		if remaining <= interview.DemoWrapAt || wrapUp {
+			b.WriteString("\nAbout 25 seconds are left. Ask nothing new. Reply with one short sentence that wraps up what they just said.\n")
+		}
+	} else {
+		fmt.Fprintf(&b, "\nYou are in part %d, %q, with about %d minutes of it left and %d minutes of the whole interview left. "+
+			"Move to the next part when this one is done or its time is nearly up. You decide how to phrase things; the clock decides when the interview ends.\n",
+			idx+1, c.Plan.Parts[idx].Name, int((left+30*time.Second)/time.Minute), int((remaining+30*time.Second)/time.Minute))
+		if remaining <= time.Minute || wrapUp {
+			b.WriteString("\nLess than a minute is left. Ask nothing new. Wrap up in one or two sentences.\n")
+		}
 	}
 	if len(c.Plan.Focus) > 0 {
 		b.WriteString("\nTopics worth digging into:\n- " + strings.Join(c.Plan.Focus, "\n- ") + "\n")
@@ -136,6 +146,11 @@ const NudgeLine = "\nThe candidate has been quiet for a while. If they are plain
 
 // RunLine is added to the turn after the candidate ran or submitted code.
 const RunLine = "\nThe candidate has just run or submitted code: the results are in the tests block above. Say one short thing about it, or ask one question about it, unless they are plainly mid-thought. If a stage was cleared, introduce the next stage aloud now. Never reveal what a hidden test checks.\n"
+
+var reLabel = regexp.MustCompile(`(?i)^\s*(?:interviewer|assistant|ai|hiring manager)\s*:\s*`)
+
+// TrimLabel removes a speaker label ("Interviewer: ...") that a model sometimes puts at the start of a reply. It would be read out loud.
+func TrimLabel(s string) string { return reLabel.ReplaceAllString(s, "") }
 
 var reMarker = regexp.MustCompile(`\[\[tool:(notes|code|board)\]\]`)
 var reHint = regexp.MustCompile(`\[\[hint\]\]`)

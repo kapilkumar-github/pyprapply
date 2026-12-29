@@ -22,6 +22,7 @@ calling `GET /api/auth/me` with the cookie (`web/lib/server/session.ts`).
 | Path | Owns |
 |---|---|
 | `cmd/api` | Process wiring: env, migrations, pool, graceful shutdown |
+| `internal/demo` | The public demo interview: guest visitors, the sample resume, limits, cleanup |
 | `internal/config` | Env config (`.env.example`) |
 | `internal/db` | pgx pool (`search_path=app`), embedded goose migrations |
 | `internal/auth` | argon2id passwords, DB sessions, password reset, email verification, `RequireUser` / `RequireVerified` middleware, handlers |
@@ -41,7 +42,9 @@ API: `POST /api/auth/{signup,login,logout,forgot-password,reset-password,verify-
 `GET|PUT /api/resumes/{id}/sharing`, public (no auth) `GET /api/public/resumes/{slug}` (counts a view, strips contact details
 when hidden), PDF downloads `POST /api/resumes/{id}/pdf` and `POST /api/public/resumes/{slug}/pdf` (counts a
 download), token-only `GET /api/render/resumes/{id}` for the print page, `GET /api/health`.
-Mock interviews: see `docs/ai-interviewer.md`.
+Mock interviews: see `docs/ai-interviewer.md`. The public demo (`/demo-interview`, no account) has its own routes, `GET /api/demo/options`,
+`POST /api/demo/resume-imports`, `GET /api/demo/resume-imports/{id}`, `POST /api/demo/interviews`, `GET /api/demo/interviews/{id}` and
+`POST /api/demo/interviews/{id}/ticket`, in `internal/demo`. They read only the visitor's own cookie (`pypr_demo`, path `/api/demo`).
 
 Version history: the first save of an editing session (30 min gap) snapshots the previous state. Autosaves are kept
 90 days, at most 50 per resume; named versions stay until deleted. Restoring saves the current state first.

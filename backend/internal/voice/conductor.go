@@ -45,7 +45,11 @@ func messages(in TurnInput) []openrouter.Message {
 		}
 	}
 	if in.Opening || len(in.History) == 0 {
-		m = append(m, openrouter.Message{Role: "user", Content: OpeningLine})
+		line := in.OpeningLine
+		if line == "" {
+			line = OpeningLine
+		}
+		m = append(m, openrouter.Message{Role: "user", Content: line})
 	}
 	return m
 }

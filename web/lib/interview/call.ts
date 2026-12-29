@@ -62,6 +62,8 @@ export class InterviewCall {
   private ignoreUpTo = 0
   private worklet: AudioWorkletNode | null = null
   private detached = false
+  /** The server said the interview is over. Its closing words are still playing, and closing the socket afterwards is not a dropped call. */
+  private over = false
 
   constructor(
     private url: string,
@@ -109,6 +111,7 @@ export class InterviewCall {
     ws.onmessage = (e) => (typeof e.data === "string" ? this.onFrame(JSON.parse(e.data) as Frame) : this.onAudio(e.data as ArrayBuffer))
     ws.onclose = () => {
       this.stopCapture()
+      if (this.over) return // let the closing words finish; the end screen follows them
       this.stopPlayback()
       if (this.detached) return
       if (this.state.status === "live" || this.state.status === "connecting") this.set({ status: "dropped", phase: null })
@@ -177,6 +180,7 @@ export class InterviewCall {
         this.set({ error: f.message as string })
         break
       case "ended": {
+        this.over = true
         // Let the closing words finish playing before showing the end screen.
         const wait = Math.max(0, (this.nextTime - this.playCtx.currentTime) * 1000)
         this.set({ endReason: f.reason as string, phase: null })

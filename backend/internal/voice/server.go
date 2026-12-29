@@ -44,6 +44,8 @@ type Server struct {
 	active  atomic.Int32
 	waiting atomic.Int32
 	deep    deepCache
+	closeMu sync.Mutex
+	closeAu []int16 // the demo's closing line, made once
 }
 
 func (s *Server) init() {
@@ -168,6 +170,11 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	call, err := s.Store.LoadCall(ctx, red.UserID, red.SessionID)
+	if errors.Is(err, interview.ErrExpired) {
+		writeError(ctx, conn, "demo_over", "The demo is over. Thanks for trying it.", false)
+		conn.Close(websocket.StatusPolicyViolation, "demo over")
+		return
+	}
 	if err != nil {
 		writeError(ctx, conn, "not_available", "This interview can't be started.", false)
 		conn.Close(websocket.StatusPolicyViolation, "not available")
@@ -204,7 +211,7 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	s.active.Add(1)
 	queued.Store(false)
 
-	deps := Deps{NewVAD: s.Engines.NewVAD, STT: s.Engines.STT, TTS: s.Engines.TTS, LLM: s.Engines.LLM, Persist: persistFor{s.Store, red.UserID, red.SessionID}, Log: s.Log}
+	deps := Deps{NewVAD: s.Engines.NewVAD, STT: s.Engines.STT, TTS: s.Engines.TTS, LLM: s.Engines.LLM, Persist: persistFor{s.Store, red.UserID, red.SessionID}, Log: s.Log, Closing: s.closing}
 	reason := NewSession(call, inbound, sender, deps, s.Timing).Run(ctx)
 	// The slot is free as soon as the call is over, not when the browser finishes closing the socket.
 	<-s.slots
@@ -361,3 +368,29 @@ func resample16k(in []int16, rate int) []float32 {
 }
 
 var _ CallStore = (*interview.Store)(nil)
+
+// closing gives the audio of a demo's closing line. It is made once, as the service starts (WarmDemo), because speech is slow on this
+// machine; if a demo comes first it is made then.
+func (s *Server) closing(ctx context.Context) ([]int16, error) {
+	s.closeMu.Lock()
+	defer s.closeMu.Unlock()
+	if len(s.closeAu) > 0 {
+		return s.closeAu, nil
+	}
+	var audio []int16
+	if err := s.Engines.TTS.Speak(ctx, interview.DemoClosingLine, func(p []int16) error { audio = append(audio, p...); return nil }); err != nil {
+		return nil, err
+	}
+	s.closeAu = audio
+	return audio, nil
+}
+
+// WarmDemo makes the demo's closing line ahead of time. Run it in the background when the service starts.
+func (s *Server) WarmDemo(ctx context.Context) {
+	s.init()
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	if _, err := s.closing(ctx); err != nil {
+		s.Log.Warn("demo closing line not made ahead of time", "err", err)
+	}
+}

@@ -157,16 +157,17 @@ export function useUpdateSharing(id: string) {
 const UPLOAD_MAX_BYTES = 3 << 20
 export const UPLOAD_ACCEPT = ".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
 
-/** Sends an uploaded resume file to the API, which extracts its fields with an LLM. Nothing is stored. */
-export async function parseResumeFile(file: File): Promise<ParsedResume> {
+/** The body of an upload request: the file's name, type and bytes in base64. Refuses a file over the size limit. */
+export async function uploadBody(file: File) {
   if (file.size > UPLOAD_MAX_BYTES) throw new ApiError(400, "validation_failed", "", { file: "Upload a file under 3 MB." })
   const bytes = new Uint8Array(await file.arrayBuffer())
   let binary = ""
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  const job = await runJob<{ resume: ParsedResume }>("/resume-imports", "/resume-imports", {
-    fileName: file.name,
-    contentType: file.type,
-    data: btoa(binary),
-  })
+  return { fileName: file.name, contentType: file.type, data: btoa(binary) }
+}
+
+/** Sends an uploaded resume file to the API, which extracts its fields with an LLM. Nothing is stored. */
+export async function parseResumeFile(file: File): Promise<ParsedResume> {
+  const job = await runJob<{ resume: ParsedResume }>("/resume-imports", "/resume-imports", await uploadBody(file))
   return job.resume
 }

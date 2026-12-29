@@ -17,6 +17,9 @@ import (
 
 var ErrNotFound = errors.New("interview: not found")
 
+// ErrExpired says a demo's two minutes are over, so its call can't be opened again.
+var ErrExpired = errors.New("interview: demo time is over")
+
 // Store keeps interviews in Postgres. Every method that takes a userID only touches that user's rows: the owner is
 // checked in the same statement, and anything else reads as not found (CLAUDE.md, user data isolation).
 type Store struct {
@@ -47,15 +50,17 @@ type Session struct {
 	ProblemRef string `json:"-"`
 	// PlanReady says the question plan exists. Its content is never sent to the browser.
 	PlanReady bool `json:"planReady"`
+	// Demo marks an interview from the public demo page: owned by a guest, two minutes, no report and no credits.
+	Demo bool `json:"-"`
 }
 
 const sessionCols = `id, resume_id, round, level, level_source, company, job_description, status, end_reason, chosen_minutes,
-	limit_seconds, used_seconds, started_at, ended_at, report_status, created_at, plan is not null, problem_ref`
+	limit_seconds, used_seconds, started_at, ended_at, report_status, created_at, plan is not null, problem_ref, demo`
 
 func scanSession(row pgx.Row) (Session, error) {
 	var s Session
 	err := row.Scan(&s.ID, &s.ResumeID, &s.Round, &s.Level, &s.LevelSource, &s.Company, &s.JobDesc, &s.Status, &s.EndReason, &s.ChosenMinutes,
-		&s.LimitSeconds, &s.UsedSeconds, &s.StartedAt, &s.EndedAt, &s.ReportStatus, &s.CreatedAt, &s.PlanReady, &s.ProblemRef)
+		&s.LimitSeconds, &s.UsedSeconds, &s.StartedAt, &s.EndedAt, &s.ReportStatus, &s.CreatedAt, &s.PlanReady, &s.ProblemRef, &s.Demo)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, ErrNotFound
 	}
@@ -111,6 +116,53 @@ func (s *Store) List(ctx context.Context, userID string) ([]Session, error) {
 		out = append(out, x)
 	}
 	return out, rows.Err()
+}
+
+// Detail is everything the interview screen and the report page need, for one interview of one user.
+type Detail struct {
+	Session   Session         `json:"session"`
+	Turns     []Turn          `json:"turns"`
+	Artifacts []Artifact      `json:"artifacts"`
+	Report    json.RawMessage `json:"report"`
+	Question  *PublicQuestion `json:"question"`
+	Round     roundView       `json:"round"`
+}
+
+// Detail reads an interview and its parts. Someone else's interview is ErrNotFound. A demo is shown as the two-minute round it is.
+func (s *Store) Detail(ctx context.Context, userID, id string) (Detail, error) {
+	d := Detail{}
+	sess, err := s.Get(ctx, userID, id)
+	if err != nil {
+		return d, err
+	}
+	d.Session = sess
+	if d.Turns, err = s.Turns(ctx, userID, id); err != nil {
+		return d, err
+	}
+	if d.Artifacts, err = s.Artifacts(ctx, userID, id); err != nil {
+		return d, err
+	}
+	round, _ := Lookup(sess.Round)
+	if sess.ReportStatus == "ready" {
+		if d.Report, err = s.Report(ctx, userID, id); err != nil {
+			return d, err
+		}
+	}
+	if CodeKind(sess.ProblemRef) != "" {
+		if cp, err := s.LoadCode(ctx, sess.ProblemRef); err == nil {
+			p := cp.QuestionFor(sess.ProblemRef).Public()
+			d.Question = &p
+		}
+	} else if q, ok := QuestionByRef(sess.Round, sess.ProblemRef); ok && sess.ProblemRef != "" {
+		p := q.Public()
+		d.Question = &p
+	}
+	d.Round = roundView{Key: round.Key, Name: round.Name, Interviewer: round.Interviewer, Summary: round.Summary, Opens: round.Opens,
+		Lengths: round.Lengths, Recommended: round.Recommended, Available: true, Parts: round.Parts[sess.ChosenMinutes]}
+	if sess.Demo {
+		d.Round.Lengths, d.Round.Recommended, d.Round.Parts = []int{DemoMinutes}, DemoMinutes, DemoPlan().Parts
+	}
+	return d, nil
 }
 
 func (s *Store) Delete(ctx context.Context, userID, id string) error {
@@ -196,16 +248,25 @@ func (s *Store) MintTicket(ctx context.Context, userID, id string) (ticket strin
 			return "", sess, err
 		}
 	}
-	raw := make([]byte, 32)
-	if _, err = rand.Read(raw); err != nil {
+	ticket, hash, err := newTicket()
+	if err != nil {
 		return "", sess, err
 	}
-	ticket = base64.RawURLEncoding.EncodeToString(raw)
 	_, err = s.DB.Exec(ctx, `insert into interview_tickets (ticket_hash, session_id, user_id, expires_at) values ($1, $2, $3, now() + $4::interval)`,
-		hashTicket(ticket), id, userID, TicketTTL.String())
+		hash, id, userID, TicketTTL.String())
 	// Old tickets are useless; keep the table small.
 	_, _ = s.DB.Exec(ctx, `delete from interview_tickets where expires_at < now() - interval '1 hour'`)
 	return ticket, sess, err
+}
+
+// newTicket makes a random ticket and the hash that is stored for it.
+func newTicket() (ticket string, hash []byte, err error) {
+	raw := make([]byte, 32)
+	if _, err = rand.Read(raw); err != nil {
+		return "", nil, err
+	}
+	ticket = base64.RawURLEncoding.EncodeToString(raw)
+	return ticket, hashTicket(ticket), nil
 }
 
 // Redeemed is who a ticket was made for.
@@ -231,6 +292,9 @@ type Call struct {
 	Resumed       bool
 	// Question is what a design round asks, with the parts only the interviewer may see.
 	Question Question
+	// Deadline is when a demo must end, on this machine's clock, worked out from the database's clock when the call is loaded.
+	// It is fixed by the first ticket, so a refresh, a reconnect or a second tab can't add time. Zero for a real interview.
+	Deadline time.Time
 }
 
 // LoadCall reads an interview for the live call and marks it live. The start time is set once, so a reconnect or a second tab
@@ -246,11 +310,24 @@ func (s *Store) LoadCall(ctx context.Context, userID, id string) (Call, error) {
 	if tag.RowsAffected() == 0 {
 		return c, ErrNotFound
 	}
-	err = s.DB.QueryRow(ctx, `select `+sessionCols+`, plan, resume_context from interview_sessions where id = $1 and user_id = $2`, id, userID).Scan(
+	var sinceStart float64
+	err = s.DB.QueryRow(ctx, `select `+sessionCols+`, plan, resume_context, extract(epoch from now() - started_at)::float8 from interview_sessions where id = $1 and user_id = $2`, id, userID).Scan(
 		&c.ID, &c.ResumeID, &c.Round, &c.Level, &c.LevelSource, &c.Company, &c.JobDesc, &c.Status, &c.EndReason, &c.ChosenMinutes,
-		&c.LimitSeconds, &c.UsedSeconds, &c.StartedAt, &c.EndedAt, &c.ReportStatus, &c.CreatedAt, &c.PlanReady, &c.ProblemRef, &plan, &c.ResumeContext)
+		&c.LimitSeconds, &c.UsedSeconds, &c.StartedAt, &c.EndedAt, &c.ReportStatus, &c.CreatedAt, &c.PlanReady, &c.ProblemRef, &c.Demo, &plan, &c.ResumeContext, &sinceStart)
 	if err != nil {
 		return c, err
+	}
+	if c.Demo {
+		// A demo runs on the wall clock from its first ticket. Time spent away still counts, and a demo that is over can't be opened again.
+		limit := time.Duration(c.LimitSeconds) * time.Second
+		left := limit - time.Duration(sinceStart*float64(time.Second))
+		if c.LimitSeconds == 0 || left <= 0 {
+			if err := s.EndCall(ctx, userID, id, c.LimitSeconds, "time"); err != nil {
+				return c, err
+			}
+			return c, ErrExpired
+		}
+		c.Deadline = time.Now().Add(left)
 	}
 	if err := json.Unmarshal(plan, &c.Plan); err != nil {
 		return c, err
@@ -333,16 +410,30 @@ func (s *Store) EndCall(ctx context.Context, userID, id string, usedSeconds int,
 	var used int
 	var heldUSD float64
 	var day *time.Time
+	var demo bool
+	// A demo makes no report, and its copy of the resume is cleared as soon as the call is over.
 	err := s.DB.QueryRow(ctx, `update interview_sessions set status = 'ended', ended_at = now(), used_seconds = greatest(used_seconds, $3), end_reason = $4,
-		report_status = case when report_status = 'none' then 'pending' else report_status end
-		where id = $1 and user_id = $2 and status = 'live' returning used_seconds, reserved_usd, budget_day`, id, userID, usedSeconds, reason).Scan(&used, &heldUSD, &day)
+		report_status = case when report_status = 'none' and not demo then 'pending' else report_status end,
+		resume_context = case when demo then '' else resume_context end
+		where id = $1 and user_id = $2 and status = 'live' returning used_seconds, reserved_usd, budget_day, demo`, id, userID, usedSeconds, reason).Scan(&used, &heldUSD, &day, &demo)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // already ended: nothing to settle twice
 	}
 	if err != nil {
 		return err
 	}
-	if s.Ledger != nil {
+	var spent float64
+	if (s.Budget != nil && day != nil) || demo {
+		if err := s.DB.QueryRow(ctx, `select coalesce(sum(cost_usd), 0) from ai_usage where session_id = $1 and user_id = $2`, id, userID).Scan(&spent); err != nil {
+			return err
+		}
+	}
+	if demo {
+		// Guests have no credits. The demo's cost goes into a daily total before the guest and its usage rows are deleted.
+		if err := s.addDemoDay(ctx, used, spent); err != nil {
+			return err
+		}
+	} else if s.Ledger != nil {
 		charge := used
 		if reason == "fault" {
 			charge = 0
@@ -352,10 +443,6 @@ func (s *Store) EndCall(ctx context.Context, userID, id string, usedSeconds int,
 		}
 	}
 	if s.Budget != nil && day != nil {
-		var spent float64
-		if err := s.DB.QueryRow(ctx, `select coalesce(sum(cost_usd), 0) from ai_usage where session_id = $1 and user_id = $2`, id, userID).Scan(&spent); err != nil {
-			return err
-		}
 		return s.Budget.Settle(ctx, *day, heldUSD, spent)
 	}
 	return nil

@@ -2,6 +2,8 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
+import { useInterviewMode } from "@/lib/interview/mode"
+
 import { ApiError, api } from "./client"
 
 export type RoundKey = "hr" | "hiring_manager" | "dsa" | "lld" | "hld" | "ai_engineer" | "machine_coding"
@@ -124,19 +126,22 @@ export function useInterviewOptions(resumeId: string) {
   })
 }
 
-export function useInterviews() {
+export function useInterviews(enabled = true) {
   return useQuery({
     queryKey: keys.all,
+    enabled,
     queryFn: () => api<Interview[]>("/interviews"),
     // A new interview is prepared in the background; refresh until its questions are ready.
     refetchInterval: (q) => (q.state.data?.some((i) => i.status === "draft") ? 2000 : false),
   })
 }
 
+/** One interview. In the public demo it is read from the demo's own path, with the visitor's cookie. */
 export function useInterview(id: string) {
+  const { base } = useInterviewMode()
   return useQuery({
     queryKey: keys.detail(id),
-    queryFn: () => api<InterviewDetail>(`/interviews/${encodeURIComponent(id)}`),
+    queryFn: () => api<InterviewDetail>(`${base}/${encodeURIComponent(id)}`),
     retry: (count, err) => !(err instanceof ApiError && err.status === 404) && count < 2,
     // Poll while the questions are being prepared, and while the report is being written after the interview.
     refetchInterval: (q) => {
@@ -175,7 +180,7 @@ export function useRetryReport(id: string) {
 export type Ticket = { ticket: string; url: string; expiresIn: number; limitSeconds: number }
 
 /** A one-time ticket for the live call. Asking for one is what the Start button does; the clock starts when the voice service accepts it. */
-export const mintTicket = (id: string) => api<Ticket>(`/interviews/${encodeURIComponent(id)}/ticket`, "POST")
+export const mintTicket = (id: string, base = "/interviews") => api<Ticket>(`${base}/${encodeURIComponent(id)}/ticket`, "POST")
 
 export const roundLabel = (key: RoundKey) =>
   ({ hr: "HR", hiring_manager: "Hiring manager", dsa: "DSA", lld: "Low-level design", hld: "High-level design", ai_engineer: "AI engineer", machine_coding: "Machine coding" })[key]

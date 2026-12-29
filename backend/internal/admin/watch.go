@@ -113,6 +113,7 @@ type Watch struct {
 	Ends      []Count    `json:"ends"`
 	Errors    []Count    `json:"errors"`
 	Reports   []Count    `json:"reports"`
+	Demo      Demo       `json:"demo"`
 	UpdatedAt string     `json:"updatedAt"`
 }
 
@@ -162,18 +163,21 @@ func (h *Handler) loadWatch(ctx context.Context, days int, now time.Time) (Watch
 		return out, err
 	}
 	out.Targets = targets(cur, prev)
+	if out.Demo, err = h.demoTotals(ctx, from, to); err != nil {
+		return out, err
+	}
 
 	if err := h.db.QueryRow(ctx, `
 		select count(*) filter (where status = 'live' and coalesce(last_seen_at, started_at, created_at) > now() - interval '3 minutes'),
 		       count(*) filter (where status = 'queued')
-		from interview_sessions where status in ('live', 'queued')`).Scan(&out.Live.Live, &out.Live.Queued); err != nil {
+		from interview_sessions where status in ('live', 'queued') and not demo`).Scan(&out.Live.Live, &out.Live.Queued); err != nil {
 		return out, err
 	}
 
 	var reportsReady int
 	if err := h.db.QueryRow(ctx, `
 		select count(*) filter (where report_status = 'ready') from interview_sessions
-		where created_at >= $1 and created_at < $2 and started_at is not null`, from, to).Scan(&reportsReady); err != nil {
+		where created_at >= $1 and created_at < $2 and started_at is not null and not demo`, from, to).Scan(&reportsReady); err != nil {
 		return out, err
 	}
 	out.Funnel = []Step{
@@ -197,18 +201,18 @@ func (h *Handler) loadWatch(ctx context.Context, days int, now time.Time) (Watch
 	}
 	if out.Ends, err = h.counts(ctx, `
 		select case when end_reason = '' then 'unknown' else end_reason end, count(*) from interview_sessions
-		where status = 'ended' and created_at >= $1 and created_at < $2 group by 1 order by 2 desc, 1`, from, to); err != nil {
+		where status = 'ended' and not demo and created_at >= $1 and created_at < $2 group by 1 order by 2 desc, 1`, from, to); err != nil {
 		return out, err
 	}
 	if out.Errors, err = h.counts(ctx, `
 		select coalesce(nullif(e.data->>'stage', ''), 'unknown'), count(*) from interview_events e
 		join interview_sessions s on s.id = e.session_id
-		where e.kind = 'error' and s.created_at >= $1 and s.created_at < $2 group by 1 order by 2 desc, 1`, from, to); err != nil {
+		where e.kind = 'error' and not s.demo and s.created_at >= $1 and s.created_at < $2 group by 1 order by 2 desc, 1`, from, to); err != nil {
 		return out, err
 	}
 	out.Reports, err = h.counts(ctx, `
 		select report_status, count(*) from interview_sessions
-		where status = 'ended' and created_at >= $1 and created_at < $2 group by 1 order by 2 desc, 1`, from, to)
+		where status = 'ended' and not demo and created_at >= $1 and created_at < $2 group by 1 order by 2 desc, 1`, from, to)
 	return out, err
 }
 
@@ -224,7 +228,7 @@ const replyCTE = `
 			where p.session_id = fa.session_id and p.kind = 'speech_end' and p.seq < fa.seq
 			  and p.seq > coalesce((select max(q.seq) from interview_events q where q.session_id = fa.session_id and q.kind = 'tts_first_audio' and q.seq < fa.seq), -1)
 		) se
-		where fa.kind = 'tts_first_audio' and s.created_at >= $1 and s.created_at < $2
+		where fa.kind = 'tts_first_audio' and not s.demo and s.created_at >= $1 and s.created_at < $2
 		  and se.at_ms is not null and fa.at_ms - se.at_ms between 0 and 30000
 	)`
 
@@ -236,7 +240,7 @@ func (h *Handler) core(ctx context.Context, from, to time.Time) (core, error) {
 		       count(*) filter (where status in ('ended', 'failed')),
 		       count(*) filter (where status = 'ended' and end_reason in ('user', 'time')),
 		       count(*) filter (where status in ('ended', 'failed') and (status = 'failed' or end_reason = 'fault'))
-		from interview_sessions where created_at >= $1 and created_at < $2`, from, to,
+		from interview_sessions where not demo and created_at >= $1 and created_at < $2`, from, to,
 	).Scan(&c.Created, &c.Started, &c.Finished, &c.Normal, &c.Faulted)
 	if err != nil {
 		return c, err
@@ -254,18 +258,18 @@ func (h *Handler) core(ctx context.Context, from, to time.Time) (core, error) {
 	if err := h.db.QueryRow(ctx, `
 		with first as (
 			select user_id, min(ended_at) as t from interview_sessions
-			where status = 'ended' and end_reason in ('user', 'time') and ended_at is not null group by user_id
+			where status = 'ended' and not demo and end_reason in ('user', 'time') and ended_at is not null group by user_id
 		)
 		select count(*) filter (where t >= $1 and t < $2),
 		       count(*) filter (where t >= $1 and t < $2 and exists (
-		         select 1 from interview_sessions n where n.user_id = f.user_id and n.started_at > f.t and n.started_at <= f.t + $3::interval))
+		         select 1 from interview_sessions n where n.user_id = f.user_id and not n.demo and n.started_at > f.t and n.started_at <= f.t + $3::interval))
 		from first f`, from, cutoff, repeatWindow.String()).Scan(&c.RepeatN, &c.RepeatYes); err != nil {
 		return c, err
 	}
 	err = h.db.QueryRow(ctx, `
 		select coalesce(sum(u.cost_usd), 0)::float8 from ai_usage u
 		join interview_sessions s on s.id = u.session_id
-		where s.started_at is not null and s.created_at >= $1 and s.created_at < $2`, from, to).Scan(&c.CostTotal)
+		where s.started_at is not null and not s.demo and s.created_at >= $1 and s.created_at < $2`, from, to).Scan(&c.CostTotal)
 	return c, err
 }
 
@@ -329,12 +333,12 @@ func (h *Handler) daily(ctx context.Context, from, to time.Time) ([]WatchDay, er
 		d as (select generate_series($1::date, ($2::date - 1), '1 day')::date as day),
 		lat as (select day, percentile_cont(0.5) within group (order by ms) as p50, percentile_cont(0.95) within group (order by ms) as p95 from reply group by day)
 		select to_char(d.day, 'YYYY-MM-DD'),
-		  (select count(*) from interview_sessions s where s.created_at::date = d.day and s.started_at is not null),
-		  (select count(*) from interview_sessions s where s.created_at::date = d.day and s.status = 'ended' and s.end_reason in ('user', 'time')),
-		  (select count(*) from interview_sessions s where s.created_at::date = d.day and (s.status = 'failed' or (s.status = 'ended' and s.end_reason = 'fault'))),
-		  (select count(*) from interview_sessions s where s.created_at::date = d.day and s.status = 'ended' and s.end_reason not in ('user', 'time', 'fault')),
+		  (select count(*) from interview_sessions s where not s.demo and s.created_at::date = d.day and s.started_at is not null),
+		  (select count(*) from interview_sessions s where not s.demo and s.created_at::date = d.day and s.status = 'ended' and s.end_reason in ('user', 'time')),
+		  (select count(*) from interview_sessions s where not s.demo and s.created_at::date = d.day and (s.status = 'failed' or (s.status = 'ended' and s.end_reason = 'fault'))),
+		  (select count(*) from interview_sessions s where not s.demo and s.created_at::date = d.day and s.status = 'ended' and s.end_reason not in ('user', 'time', 'fault')),
 		  lat.p50, lat.p95,
-		  (select coalesce(sum(u.cost_usd), 0)::float8 from ai_usage u where u.created_at::date = d.day)
+		  (select coalesce(sum(u.cost_usd), 0)::float8 from ai_usage u where u.created_at::date = d.day and `+realUsage("u")+`)
 		from d left join lat on lat.day = d.day order by d.day`, from, to)
 	if err != nil {
 		return nil, err
@@ -362,7 +366,7 @@ func (h *Handler) stages(ctx context.Context, from, to time.Time) ([]Stage, erro
 		select kind, count(v), percentile_cont(0.5) within group (order by v), percentile_cont(0.95) within group (order by v) from (
 			select e.kind, case e.kind when 'tts_first_audio' then (e.data->>'sinceReplyMs')::float8 else (e.data->>'ms')::float8 end as v
 			from interview_events e join interview_sessions s on s.id = e.session_id
-			where e.kind in ('stt_done', 'llm_first_token', 'tts_first_audio') and s.created_at >= $1 and s.created_at < $2
+			where e.kind in ('stt_done', 'llm_first_token', 'tts_first_audio') and not s.demo and s.created_at >= $1 and s.created_at < $2
 		) x where v is not null group by kind`, from, to)
 	if err != nil {
 		return nil, err
@@ -394,8 +398,8 @@ func (h *Handler) rounds(ctx context.Context, from, to time.Time) ([]RoundRow, e
 		  count(*) filter (where s.status = 'ended' and s.end_reason in ('user', 'time')),
 		  coalesce(avg(s.used_seconds) filter (where s.started_at is not null), 0)::float8 / 60,
 		  (select coalesce(sum(u.cost_usd), 0)::float8 from ai_usage u join interview_sessions x on x.id = u.session_id
-		     where x.round = s.round and x.started_at is not null and x.created_at >= $1 and x.created_at < $2)
-		from interview_sessions s where s.created_at >= $1 and s.created_at < $2
+		     where x.round = s.round and not x.demo and x.started_at is not null and x.created_at >= $1 and x.created_at < $2)
+		from interview_sessions s where not s.demo and s.created_at >= $1 and s.created_at < $2
 		group by s.round order by 2 desc, 1`, from, to)
 	if err != nil {
 		return nil, err
@@ -420,7 +424,7 @@ func (h *Handler) spend(ctx context.Context, from, to time.Time, started int) (S
 	if err := h.db.QueryRow(ctx, `
 		select coalesce(sum(cost_usd), 0)::float8, coalesce(sum(cost_usd) filter (where created_at >= current_date), 0)::float8,
 		       count(*), avg(duration_ms)::float8
-		from ai_usage where created_at >= $1 and created_at < $2`, from, to).Scan(&s.TotalUSD, &s.TodayUSD, &s.ModelCalls, &s.AvgCallMS); err != nil {
+		from ai_usage where created_at >= $1 and created_at < $2 and `+realUsage("ai_usage"), from, to).Scan(&s.TotalUSD, &s.TodayUSD, &s.ModelCalls, &s.AvgCallMS); err != nil {
 		return s, err
 	}
 	s.PerStartUSD = perStart(s.TotalUSD, started)
@@ -436,7 +440,7 @@ func (h *Handler) spend(ctx context.Context, from, to time.Time, started int) (S
 func (h *Handler) amounts(ctx context.Context, col string, from, to time.Time) ([]Amount, error) {
 	rows, err := h.db.Query(ctx, `
 		select case when `+col+` = '' then 'unknown' else `+col+` end, coalesce(sum(cost_usd), 0)::float8, count(*)
-		from ai_usage where created_at >= $1 and created_at < $2 group by 1 order by 2 desc, 1`, from, to)
+		from ai_usage where created_at >= $1 and created_at < $2 and `+realUsage("ai_usage")+` group by 1 order by 2 desc, 1`, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -467,4 +471,9 @@ func (h *Handler) counts(ctx context.Context, query string, from, to time.Time) 
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// realUsage keeps a guest's model calls (the public demo's) out of the interview numbers. The demo has its own totals.
+func realUsage(table string) string {
+	return "not exists (select 1 from users g where g.id = " + table + ".user_id and g.is_guest)"
 }

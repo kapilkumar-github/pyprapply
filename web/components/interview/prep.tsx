@@ -2,7 +2,7 @@
 
 import { startTransition, useEffect, useRef, useState, ViewTransition } from "react"
 import { useRouter } from "next/navigation"
-import { ArrowLeft, Headphones, LoaderCircle, Map as MapIcon, Mic, ShieldCheck } from "lucide-react"
+import { ArrowLeft, Cpu, Headphones, LoaderCircle, Map as MapIcon, Mic, ShieldCheck } from "lucide-react"
 import { toast } from "sonner"
 
 import { CameraButton, CameraTile, CAMERA_NOTE } from "@/components/interview/camera-tile"
@@ -15,6 +15,8 @@ import { levelLabel, mintTicket, roundLabel, useInterviews, type InterviewDetail
 import type { Camera } from "@/lib/interview/camera"
 import { InterviewCall } from "@/lib/interview/call"
 import { micErrorMessage, openMic, openSilent, type Mic as MicHandle } from "@/lib/interview/mic"
+import { useInterviewMode } from "@/lib/interview/mode"
+import { cn } from "@/lib/utils"
 
 /** Resolves when the interviewer's first word from the server says the call is live; rejects if it fails or takes too long. */
 function untilLive(call: InterviewCall): Promise<void> {
@@ -42,15 +44,17 @@ function untilLive(call: InterviewCall): Promise<void> {
  */
 export function Prep({ detail, camera, onStarted }: { detail: InterviewDetail; camera: Camera; onStarted: (call: InterviewCall, typedOnly: boolean) => void }) {
   const router = useRouter()
+  const mode = useInterviewMode()
   const { session, round } = detail
   const [mic, setMic] = useState<MicHandle | null>(null)
   const [micError, setMicError] = useState<string | null>(null)
-  const [refused, setRefused] = useState<string | null>(null)
+  const [refused, setRefused] = useState<{ title: string; message: string; busy: boolean } | null>(null)
   // The tour opens by itself once, for someone who has never finished an interview. It can always be opened again.
-  const past = useInterviews()
+  const past = useInterviews(!mode.demo)
   const [tourSeen, setTourSeen] = useState(() => typeof window !== "undefined" && window.localStorage.getItem("pypr.interview.tour") === "1")
   const [tourOpen, setTourOpen] = useState(false)
-  const showTour = tourOpen || (!!past.data && !past.data.some((i) => i.status === "ended") && !tourSeen)
+  // In the demo it only opens when asked for.
+  const showTour = tourOpen || (!mode.demo && !!past.data && !past.data.some((i) => i.status === "ended") && !tourSeen)
   const closeTour = () => {
     window.localStorage.setItem("pypr.interview.tour", "1")
     setTourSeen(true)
@@ -102,10 +106,11 @@ export function Prep({ detail, camera, onStarted }: { detail: InterviewDetail; c
 
   const start = async () => {
     setStarting(true)
+    setRefused(null)
     let call: InterviewCall | undefined
     try {
       const handle = mic ?? openSilent()
-      const ticket = await mintTicket(session.id)
+      const ticket = await mintTicket(session.id, mode.base)
       const c = new InterviewCall(ticket.url, ticket.ticket, handle)
       call = c
       handedOver.current = true
@@ -119,8 +124,10 @@ export function Prep({ detail, camera, onStarted }: { detail: InterviewDetail; c
       setStarting(false)
       call?.detach() // keeps the microphone for another try
       const message = errorMessage(err) ?? "Couldn't start the interview. Try again."
-      // Not enough credits, or the day's interviews are full: say so on the screen, where it can be read.
-      if (err instanceof ApiError && (err.code === "insufficient_credits" || err.code === "interviews_full")) setRefused(message)
+      // Not enough credits, the day's interviews are full, or the demo is busy or used up: say so on the screen, where it can be read.
+      if (err instanceof ApiError && (err.code === "insufficient_credits" || err.code === "interviews_full")) setRefused({ title: "The interview can't start", message, busy: false })
+      else if (err instanceof ApiError && err.code === "demo_busy") setRefused({ title: "The demo is busy", message, busy: true })
+      else if (err instanceof ApiError && (err.code === "demo_limit" || err.code === "demo_offline" || err.code === "ended")) setRefused({ title: "The demo can't start", message, busy: false })
       else toast.error(message)
     }
   }
@@ -129,6 +136,8 @@ export function Prep({ detail, camera, onStarted }: { detail: InterviewDetail; c
   const resumed = session.status === "live"
 
   return (
+    <>
+    {mode.header}
     <div className="mx-auto grid w-full max-w-5xl gap-8 px-4 py-8 lg:grid-cols-[1fr_22rem] lg:py-12">
       <section className="space-y-6">
         <div className="flex items-center gap-4">
@@ -169,9 +178,17 @@ export function Prep({ detail, camera, onStarted }: { detail: InterviewDetail; c
         </div>
       </section>
 
-      <aside className="space-y-4 lg:pt-1">
+      {/* In the demo the controls come first on a phone: the two minutes are short and the Start button shouldn't be a scroll away. */}
+      <aside className={cn("space-y-4 lg:pt-1", mode.demo && "order-first lg:order-none")}>
         <div className="space-y-4 rounded-xl border bg-card p-4 shadow-xs">
           <h2 className="text-sm font-semibold">Get ready</h2>
+
+          {mode.notice && (
+            <p className="flex items-start gap-2 rounded-lg border bg-muted px-3 py-2 text-xs font-medium text-foreground">
+              <Cpu className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+              {mode.notice}
+            </p>
+          )}
 
           {!session.planReady ? (
             <div className="space-y-2" aria-busy="true">
@@ -226,38 +243,40 @@ export function Prep({ detail, camera, onStarted }: { detail: InterviewDetail; c
 
           <p className="flex items-start gap-2 text-xs text-muted-foreground">
             <ShieldCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-            <span>
-              Your voice is processed on our server and isn&apos;t stored. The text of your answers, your notes, and parts of your resume and the job description go to an AI provider through OpenRouter. The
-              transcript and your notes are saved to your account until you delete them.
-            </span>
+            <span>{mode.privacy}</span>
           </p>
 
           {refused && (
-            <Alert variant="destructive" role="alert">
-              <AlertTitle>The interview can&apos;t start</AlertTitle>
-              <AlertDescription>{refused}</AlertDescription>
+            <Alert variant={refused.busy ? "default" : "destructive"} role="alert">
+              <AlertTitle>{refused.title}</AlertTitle>
+              <AlertDescription>{refused.message}</AlertDescription>
             </Alert>
           )}
 
           <Button type="button" className="w-full" size="lg" onClick={start} disabled={!ready || starting}>
             {starting && <LoaderCircle className="animate-spin" data-icon="inline-start" />}
-            {resumed ? "Resume interview" : "Start interview"}
+            {refused?.busy ? "Try again" : resumed ? (mode.demo ? "Rejoin the demo" : "Resume interview") : mode.demo ? "Start the demo" : "Start interview"}
           </Button>
           <p className="text-center text-xs text-muted-foreground">
-            {resumed ? "The clock continues from where you left off." : `The ${session.minutes}-minute clock starts when you press Start.`}
+            {resumed
+              ? mode.demo
+                ? "The two minutes keep running while you are away."
+                : "The clock continues from where you left off."
+              : `The ${session.minutes}-minute clock starts when you press Start.`}
           </p>
         </div>
         <Button type="button" variant="ghost" size="sm" onClick={() => setTourOpen(true)}>
           <MapIcon data-icon="inline-start" />
           Take a 30-second tour
         </Button>
-        <Button type="button" variant="ghost" size="sm" onClick={() => router.push("/mock-interview")}>
+        <Button type="button" variant="ghost" size="sm" onClick={() => (mode.exit ? mode.exit.go() : router.push("/mock-interview"))}>
           <ArrowLeft data-icon="inline-start" />
-          Back to interviews
+          {mode.exit?.label ?? "Back to interviews"}
         </Button>
       </aside>
       {showTour && <Tour round={roundLabel(session.round)} minutes={session.minutes} onClose={closeTour} />}
       <CameraTile camera={camera} className="fixed right-4 bottom-4 z-10" />
     </div>
+    </>
   )
 }
