@@ -29,10 +29,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { roundLabel, type InterviewDetail } from "@/lib/api/interviews"
 import type { InterviewCall } from "@/lib/interview/call"
 import type { Camera } from "@/lib/interview/camera"
+import { useInterviewMode, type Tool } from "@/lib/interview/mode"
 import { formatClock, useCall } from "@/lib/interview/use-call"
 import { cn } from "@/lib/utils"
-
-type Tool = "conversation" | "notes" | "code" | "board" | "engine"
 
 const TOOLS: { id: Tool; label: string; icon: React.ReactNode }[] = [
   { id: "conversation", label: "Conversation", icon: <MessagesSquare /> },
@@ -59,8 +58,10 @@ export function Live({
   onReconnect: () => void
 }) {
   const state = useCall(call)
+  const mode = useInterviewMode()
   // The round decides which tool opens first. Tools that have been opened stay mounted, hidden, so the cursor, zoom and undo are exactly as left.
-  const first: Tool = detail.round.opens === "code" ? "code" : detail.round.opens === "whiteboard" ? "board" : "conversation"
+  const wanted: Tool = detail.round.opens === "code" ? "code" : detail.round.opens === "whiteboard" ? "board" : "conversation"
+  const first: Tool = mode.tools.includes(wanted) ? wanted : mode.tools[0]
   const [tool, setTool] = useState<Tool>(first)
   const [opened, setOpened] = useState<Set<Tool>>(new Set([first]))
   const [leaving, setLeaving] = useState(false)
@@ -85,24 +86,27 @@ export function Live({
     call.dismissNotice()
   }, [state.notice, call])
 
-  const low = state.remainingMs !== null && state.remainingMs <= 60_000
+  const low = state.remainingMs !== null && state.remainingMs <= (mode.demo ? 20_000 : 60_000)
   const dropped = state.status === "dropped" || state.status === "failed"
   const reconnecting = state.status === "connecting"
 
   return (
     <div className="flex h-dvh flex-col bg-background">
       <header className="flex h-14 shrink-0 items-center gap-3 border-b bg-card px-3 motion-safe:animate-in motion-safe:duration-(--dur-slow) motion-safe:fade-in-0 motion-safe:slide-in-from-top-2 sm:px-4">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button type="button" variant="ghost" size="icon" aria-label="Leave the interview" onClick={() => setLeaving(true)}>
-              <ArrowLeft />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Leave (the interview stays open)</TooltipContent>
-        </Tooltip>
+        {/* The demo has no "leave and come back": its two minutes keep running, so End (with its confirmation) is the one way out. */}
+        {!mode.demo && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button type="button" variant="ghost" size="icon" aria-label="Leave the interview" onClick={() => setLeaving(true)}>
+                <ArrowLeft />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Leave (the interview stays open)</TooltipContent>
+          </Tooltip>
+        )}
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-sm font-semibold">
-            {roundLabel(session.round)}
+            {mode.demo ? "Demo interview" : roundLabel(session.round)}
             <span className="font-normal text-muted-foreground"> · {session.minutes} min</span>
           </h1>
         </div>
@@ -115,7 +119,7 @@ export function Live({
         <Alert className="m-3 w-auto">
           <WifiOff />
           <AlertTitle>Reconnecting…</AlertTitle>
-          <AlertDescription>Your interview is still open. The clock is paused until you are back.</AlertDescription>
+          <AlertDescription>{mode.demo ? "The demo's two minutes keep running while we reconnect." : "Your interview is still open. The clock is paused until you are back."}</AlertDescription>
         </Alert>
       )}
       {dropped && (
@@ -123,7 +127,7 @@ export function Live({
           <WifiOff />
           <AlertTitle>{state.error ?? "The connection dropped"}</AlertTitle>
           <AlertDescription className="flex flex-wrap items-center gap-3">
-            Your interview is still open. The clock is paused while you are away.
+            {mode.demo ? "The demo's two minutes keep running while you are away." : "Your interview is still open. The clock is paused while you are away."}
             <Button type="button" size="sm" variant="outline" onClick={onReconnect}>
               Reconnect
             </Button>
@@ -133,7 +137,7 @@ export function Live({
 
       <div className="flex min-h-0 flex-1 flex-col-reverse md:flex-row">
         <nav aria-label="Tools" className="flex shrink-0 items-center justify-center gap-1 border-t bg-card p-1.5 md:w-14 md:flex-col md:justify-start md:border-t-0 md:border-r md:pt-3">
-          {TOOLS.map((t) => (
+          {TOOLS.filter((t) => mode.tools.includes(t.id)).map((t) => (
             <Tooltip key={t.id}>
               <TooltipTrigger asChild>
                 <Button type="button" size="icon" variant="ghost" aria-label={t.label} aria-pressed={tool === t.id} onClick={() => open(t.id)} className={cn("relative", tool === t.id && "bg-secondary text-secondary-foreground")}>

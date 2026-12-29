@@ -16,6 +16,7 @@ import (
 	"pypr/backend/internal/config"
 	"pypr/backend/internal/credits"
 	"pypr/backend/internal/db"
+	"pypr/backend/internal/demo"
 	"pypr/backend/internal/email"
 	"pypr/backend/internal/httpx"
 	"pypr/backend/internal/interview"
@@ -103,9 +104,20 @@ func run(log *slog.Logger) error {
 		go worker.Run(ctx)
 	}
 
+	var demoHandler *demo.Handler
+	if cfg.DemoEnabled {
+		demoHandler = demo.NewHandler(pool, interviewStore, parser, log, demo.Config{
+			Enabled: true, OwnerEmail: cfg.DemoOwnerEmail, ResumeID: cfg.DemoResumeID, CookieSecure: cfg.CookieSecure,
+			Limits:               interview.DemoLimits{MaxConcurrent: cfg.DemoMaxConcurrent, PerVisitorDay: cfg.DemoPerVisitorDay, PerIPDay: cfg.DemoPerIPDay, StartsPerDay: cfg.DemoStartsPerDay},
+			UploadsPerVisitorDay: cfg.DemoUploadsPerVisitorDay, UploadsPerDay: cfg.DemoUploadsPerDay,
+			InterviewEnabled: cfg.InterviewEnabled, VoiceURL: cfg.VoicePublicURL, VoiceHealthURL: cfg.VoiceHealthURL,
+			PriceIn: cfg.InterviewMaxPriceIn, PriceOut: cfg.InterviewMaxPriceOut})
+		go demoHandler.RunCleanup(ctx)
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           server.New(log, pool, authSvc, renderer, parser, codeRunner, cfg.CookieSecure, cfg.AppURL, cfg.AdminCode, interviewStore, interviewCfg, interviewPlanner),
+		Handler:           server.New(log, pool, authSvc, renderer, parser, codeRunner, cfg.CookieSecure, cfg.AppURL, cfg.AdminCode, interviewStore, interviewCfg, interviewPlanner, demoHandler),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,

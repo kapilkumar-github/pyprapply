@@ -230,3 +230,48 @@ What went:
 What stays: resumes, the interview tables, the credit tables, `code_problems` and `mc_problems` (the banks that coding rounds use) and `internal/jobs` (resume import).
 
 How it was checked: the production database was dumped read-only, restored into a fresh Postgres, every table's row count matched, and migrations 00017 to 00021 were applied to a copy of that restore. Users, resumes, versions, sessions, downloads and feedback had the same counts afterwards.
+
+## Demo: try an interview without an account
+
+`/demo-interview` is a public page for people who open the owner's resume and want to try the product. It is the hiring manager round, two minutes, with the interviewer asking about a resume. No login, no report.
+
+**Settings** (all off or at the defaults below unless set; see `backend/.env.example`). The demo needs `INTERVIEW_ENABLED=true` and the voice service. If either is off it shows "The demo is offline right now". `VOICE_HEALTH_URL` (the voice service's `/healthz`) lets the API notice a stopped voice service; without it the demo assumes the service is up.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `DEMO_ENABLED` | `false` | Switch |
+| `DEMO_OWNER_EMAIL` | none | Whose resume is the sample: that account's most recently updated resume |
+| `DEMO_RESUME_ID` | none | Pins one resume instead. It must belong to `DEMO_OWNER_EMAIL`, or the sample is not offered |
+| `DEMO_MAX_CONCURRENT` | 1 | Calls at once, demos and real interviews together |
+| `DEMO_PER_VISITOR_DAY` | 3 | Demos one browser can start in 24 hours |
+| `DEMO_PER_IP_DAY` | 10 | Demos one network address can start in 24 hours |
+| `DEMO_UPLOADS_PER_VISITOR_DAY` | 2 | Resume uploads one browser can make in 24 hours |
+| `DEMO_STARTS_PER_DAY` | 50 | Demos in total, per UTC day |
+| `DEMO_UPLOADS_PER_DAY` | 30 | Uploads in total, per UTC day |
+
+The owner's name, email and resume are never in the code, tests or docs: the repository is public.
+
+**Visitors.** A visitor with no account gets a temporary guest user (`users.is_guest`, an address ending in `.invalid`, a password that is not a valid hash, never a login session) and a cookie of its own, `pypr_demo` (HttpOnly, Secure in production, SameSite=Lax, path `/api/demo`, one day). Only its SHA-256 hash is stored (`demo_visitors`). Only `/api/demo/*` reads it; `RequireUser` never accepts it, `UserByEmail` and `UserBySession` skip guests, and `CreateSession` refuses them. Interview queries keep their `user_id` scope, so the ticket and the voice service work as they do for an account. The guest and its transcript, notes, events and usage rows are deleted within an hour of the call ending (`demo.Cleanup`, every five minutes), an unused guest after a day. The visitor row stays for the day, so deleting the guest doesn't reset its tries. Daily totals (`demo_days`: starts, uploads, finished, seconds, model cost) are written when a call ends and are kept. Guests and demos are left out of every user, interview, reply-time and spend figure in the admin pages (`/api/admin/stats` and `/api/admin/watch` have a separate `demo` block).
+
+**Routes**, all under `/api/demo`: `GET options`, `POST resume-imports`, `GET resume-imports/{id}`, `POST interviews`, `GET interviews/{id}`, `POST interviews/{id}/ticket`. `options` is public and makes no visitor. It says only the display name of the sample resume, made from its full name (letters, spaces and a few marks, at most 60 characters), and how many demos the visitor has left. A request can't choose the round, the length, a level or a resume id: unknown fields are refused, and the resume is the fixed word `owner` or `upload`.
+
+**The sample resume** is read with `ResumeContext`, which already leaves out contact details, links and hidden entries and removes emails, phone numbers and links from free text. The session has no `resume_id`. The interviewer's instructions say to decline a request for contact details or for the resume read out, and the contact details are not in the prompt at all.
+
+**An uploaded resume** goes through the same file types and size limit as the normal import (`resume.ReadUpload`, `resume.ParseUpload`). The file is never saved and no `resumes` row is made. What the parser read is held in memory, owned by the guest, until the interview is made from it; then `ResumeFromParsed` and `ResumeContext` turn it into contact-free text in the session, which is cleared when the call ends. The browser is told only a display name.
+
+**The two minutes are the server's.** The interview row has `chosen_minutes = 2` and `demo = true`; a database check (migration `00022`) allows 2 only for a demo and keeps 5 to 60 for everything else, and the rounds' real lengths are unchanged, so signed-in people are never offered 2. The first ticket fixes `limit_seconds = 120`; the call's start is set once, when the voice service accepts the ticket, from the database clock. Every later call (a refresh, a reconnect, a second tab, a changed request) works out its deadline from that same start time (`Call.Deadline`), so it can't add time, and past two minutes the call can't be opened (`ErrExpired`, answered "demo over"). In the call:
+
+- from 25 seconds left (about 1:35) the interviewer is told to ask nothing new;
+- at 12 seconds left (about 1:48) it stops what it was saying and the fixed closing line plays, from audio made once when the voice service starts (`Server.WarmDemo`; the call fetches it as it begins, so no speech is made while it is needed) and ends the call right after the last word;
+- at 2:00 the call ends, whatever is happening: the interviewer talking, the visitor talking, a held answer or a lost connection. Two timers of the session's own do this, so it doesn't wait for the one-second tick.
+
+There is no `LimitGrace` for a demo. Replies are told to be one or two short sentences, at most 25 words, and the opening is one greeting and one specific question about the strongest project. The plan (`interview.DemoPlan`) is built in, with no model call, so a demo is ready at once. A demo's code and whiteboard artifacts are refused by the voice service; the page shows only Conversation, Notes and Engine room.
+
+**Tries and "busy".** A try is counted when the first ticket is made (a reconnect doesn't count again), in one transaction that holds an advisory lock, so two visitors can't both take the last place. In order: a demo or a real interview on the call (seen in the last 45 seconds, or a ticket made and not yet used) makes it busy, and that answer ("Someone else is using the demo right now. Try again in about 2 minutes.") uses no try; then the per-visitor, per-address and daily limits; then the day's model budget (the demo holds `WorstCaseUSD` for two minutes against `INTERVIEW_DAILY_BUDGET_USD`, and the real cost replaces it when the call ends). A real interview that starts during a demo waits in the voice service's existing queue for at most what is left of it. Totals are counted in Postgres, so a restart or a cleared cookie doesn't reset them. The address is known only when the connection comes from this machine or a private network, where `CF-Connecting-IP` is believed; the web app's rewrite passes that header on unchanged (checked with an echo server behind a Next dev server) and Cloudflare sets it to the visitor's address. It is stored only as a keyed hash (`demo_secret`, made once and kept in the database; an IPv6 address by its /64), for two days.
+
+**The page** (`web/app/demo-interview`, `web/components/demo`). The form is shown on the page: the sample resume selected, "Upload yours instead" (and back), and the round and length shown as fixed. The preparation screen, the live call and their states are the shared `Prep`, `Live`, `Controls` and `InterviewRoom`; what differs (API path, the tools on the rail, where "back" goes, the notice, the privacy text, the end screen) comes from `InterviewMode` (`web/lib/interview/mode.tsx`), a context that defaults to the signed-in values. After the call the page shows the transcript, "Create an account" and "Try again". The tab keeps the demo's id in `sessionStorage`, so a refresh comes back to it; the clock is the server's. The page is `noindex`.
+
+**Tested**
+
+- Go: `internal/demo` (two visitors never reach each other's interview, import, ticket or transcript; the guest cookie and the session cookie are refused by every normal route; guests can't log in, reset a password or get a login session; no demo response holds the owner's email, phone, links, resume id, title or text, or the guest's, searched over full bodies with made-up data; a pinned resume of another account is refused; another round, a longer time or a resume id is refused; every limit, busy answers use no try; one place for two visitors at once; the budget; cleanup removes a guest and nothing else; admin numbers don't move), `internal/voice/demo_test.go` (the call ends by the deadline while the interviewer is speaking, while the visitor is speaking, after a reconnect and with two tabs, with only the session's own timers able to end it on time; the prompt), and the existing suites unchanged. These use short real clocks: a call whose deadline is a second or two away, with the closing time scaled to match.
+- Browser (Chromium with a fake microphone, a real runner, the real speech models and a real language model): the form, preparation and call at 1440 and 390 px in light and dark; the sample resume, an upload and switching back; a refused microphone and typed answers; a busy server; used-up tries; a refresh in the middle of a call; the end screen. One complete spoken call is timed below.

@@ -44,6 +44,8 @@ type TurnInput struct {
 	History []Msg
 	// Opening is true for the first turn: nobody has spoken yet.
 	Opening bool
+	// OpeningLine replaces the usual instruction for the first turn. Empty keeps OpeningLine.
+	OpeningLine string
 }
 
 // Conductor streams the interviewer's next words. out is called with each piece of text as it arrives.

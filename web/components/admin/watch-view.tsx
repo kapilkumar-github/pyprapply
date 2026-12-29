@@ -200,6 +200,23 @@ function Content({ w, stale }: { w: AdminWatch; stale: boolean }) {
           <Counts rows={w.reports} labels={REPORT_LABEL} empty="No finished interviews." bad={["failed"]} />
         </Panel>
       </div>
+
+      <Panel title="Public demo" subtitle="the page for visitors with no account; left out of every number above">
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-5">
+          {[
+            ["Started", String(w.demo.starts)],
+            ["Finished", String(w.demo.completed)],
+            ["Resumes uploaded", String(w.demo.uploads)],
+            ["Minutes spoken", w.demo.minutes.toFixed(1)],
+            ["Model cost", fmtUsd(w.demo.costUsd)],
+          ].map(([k, v]) => (
+            <div key={k}>
+              <dt className="text-xs text-muted-foreground">{k}</dt>
+              <dd className="font-semibold tabular-nums">{v}</dd>
+            </div>
+          ))}
+        </dl>
+      </Panel>
     </>
   )
 }

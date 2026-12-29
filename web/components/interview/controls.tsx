@@ -16,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import type { CallState, InterviewCall } from "@/lib/interview/call"
+import { useInterviewMode } from "@/lib/interview/mode"
 
 /** Mute, "I'm done", "Give me a moment", typed answers, and ending the interview (with a confirmation). */
 export function Controls({ call, state, typedOnly }: { call: InterviewCall | null; state: CallState; typedOnly: boolean }) {
@@ -23,6 +24,7 @@ export function Controls({ call, state, typedOnly }: { call: InterviewCall | nul
   const [text, setText] = useState("")
   const [confirm, setConfirm] = useState(false)
   const live = !!call && state.status === "live" && state.phase !== "queued"
+  const demo = useInterviewMode().demo
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -69,13 +71,15 @@ export function Controls({ call, state, typedOnly }: { call: InterviewCall | nul
       <AlertDialog open={confirm} onOpenChange={setConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>End the interview?</AlertDialogTitle>
-            <AlertDialogDescription>The interview closes now and can&apos;t be restarted. Your transcript and notes are kept.</AlertDialogDescription>
+            <AlertDialogTitle>{demo ? "End the demo?" : "End the interview?"}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {demo ? "The demo closes now and can't be restarted. Its transcript is deleted within an hour." : "The interview closes now and can't be restarted. Your transcript and notes are kept."}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Keep going</AlertDialogCancel>
             <AlertDialogAction variant="destructive" onClick={() => call?.end()}>
-              End interview
+              {demo ? "End demo" : "End interview"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

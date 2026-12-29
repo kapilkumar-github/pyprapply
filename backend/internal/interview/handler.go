@@ -2,7 +2,6 @@ package interview
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -267,43 +266,12 @@ func (h *Handler) plan(userID, id string, in PlanInput) {
 }
 
 func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
-	uid, id := auth.UserFrom(r.Context()).ID, r.PathValue("id")
-	sess, err := h.store.Get(r.Context(), uid, id)
+	d, err := h.store.Detail(r.Context(), auth.UserFrom(r.Context()).ID, r.PathValue("id"))
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
-	turns, err := h.store.Turns(r.Context(), uid, id)
-	if err != nil {
-		h.fail(w, err)
-		return
-	}
-	arts, err := h.store.Artifacts(r.Context(), uid, id)
-	if err != nil {
-		h.fail(w, err)
-		return
-	}
-	round, _ := Lookup(sess.Round)
-	var report json.RawMessage
-	if sess.ReportStatus == "ready" {
-		if report, err = h.store.Report(r.Context(), uid, id); err != nil {
-			h.fail(w, err)
-			return
-		}
-	}
-	var question *PublicQuestion
-	if CodeKind(sess.ProblemRef) != "" {
-		if cp, err := h.store.LoadCode(r.Context(), sess.ProblemRef); err == nil {
-			p := cp.QuestionFor(sess.ProblemRef).Public()
-			question = &p
-		}
-	} else if q, ok := QuestionByRef(sess.Round, sess.ProblemRef); ok && sess.ProblemRef != "" {
-		p := q.Public()
-		question = &p
-	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"session": sess, "turns": turns, "artifacts": arts, "report": report, "question": question,
-		"round": roundView{Key: round.Key, Name: round.Name, Interviewer: round.Interviewer, Summary: round.Summary, Opens: round.Opens,
-			Lengths: round.Lengths, Recommended: round.Recommended, Available: true, Parts: round.Parts[sess.ChosenMinutes]}})
+	httpx.WriteJSON(w, http.StatusOK, d)
 }
 
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {

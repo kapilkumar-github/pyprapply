@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"time"
@@ -39,8 +40,28 @@ type Signup struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
+// Demo is the public demo page's own total: calls started and finished, uploads, minutes spoken and what the models cost. A demo's guest, transcript
+// and usage rows are deleted within an hour, so this comes from demo_days, which holds totals only. Demos are left out of every other number.
+type Demo struct {
+	Starts    int     `json:"starts"`
+	Completed int     `json:"completed"`
+	Uploads   int     `json:"uploads"`
+	Minutes   float64 `json:"minutes"`
+	CostUSD   float64 `json:"costUsd"`
+}
+
+// demoTotals sums the demo's daily totals from day from (inclusive) to day to (exclusive).
+func (h *Handler) demoTotals(ctx context.Context, from, to time.Time) (Demo, error) {
+	var d Demo
+	err := h.db.QueryRow(ctx, `select coalesce(sum(starts), 0), coalesce(sum(completed), 0), coalesce(sum(uploads), 0),
+		coalesce(sum(seconds), 0)::float8 / 60, coalesce(sum(cost_usd), 0)::float8 from demo_days where day >= $1::date and day < $2::date`, from, to).
+		Scan(&d.Starts, &d.Completed, &d.Uploads, &d.Minutes, &d.CostUSD)
+	return d, err
+}
+
 type Stats struct {
 	Interviews Interviews `json:"interviews"`
+	Demo       Demo       `json:"demo"`
 	Totals     Totals     `json:"totals"`
 	Daily      []Day      `json:"daily"`
 	Recent     []Signup   `json:"recentSignups"`
@@ -54,8 +75,8 @@ func (h *Handler) load(r *http.Request) (Stats, error) {
 	var s Stats
 	err := h.db.QueryRow(ctx, `
 		select
-		  (select count(*) from users),
-		  (select count(*) from users where email_verified_at is not null),
+		  (select count(*) from users where not is_guest),
+		  (select count(*) from users where email_verified_at is not null and not is_guest),
 		  (select count(*) from resumes),
 		  (select count(*) from resumes where public),
 		  (select count(*) from download_events),
@@ -66,19 +87,25 @@ func (h *Handler) load(r *http.Request) (Stats, error) {
 	}
 
 	if err := h.db.QueryRow(ctx, `
-		select (select count(*) from interview_sessions where status in ('live', 'ended')),
-		       (select count(*) from interview_sessions where status = 'ended'),
-		       (select coalesce(sum(used_seconds), 0) / 60 from interview_sessions),
-		       (select coalesce(sum(cost_usd), 0)::float8 from ai_usage where created_at >= current_date),
-		       (select count(*) from ai_usage)`,
+		select (select count(*) from interview_sessions where status in ('live', 'ended') and not demo),
+		       (select count(*) from interview_sessions where status = 'ended' and not demo),
+		       (select coalesce(sum(used_seconds), 0) / 60 from interview_sessions where not demo),
+		       (select coalesce(sum(cost_usd), 0)::float8 from ai_usage where created_at >= current_date and `+realUsage("ai_usage")+`),
+		       (select count(*) from ai_usage where `+realUsage("ai_usage")+`)`,
 	).Scan(&s.Interviews.Started, &s.Interviews.Ended, &s.Interviews.Minutes, &s.Interviews.SpentTodayUSD, &s.Interviews.ModelCalls); err != nil {
 		return s, err
+	}
+
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	var derr error
+	if s.Demo, derr = h.demoTotals(ctx, today.AddDate(0, 0, -(days-1)), today.AddDate(0, 0, 1)); derr != nil {
+		return s, derr
 	}
 
 	rows, err := h.db.Query(ctx, `
 		with d as (select generate_series(current_date - ($1::int - 1), current_date, '1 day')::date as day)
 		select to_char(d.day, 'YYYY-MM-DD'),
-		  (select count(*) from users u where u.created_at::date = d.day),
+		  (select count(*) from users u where not u.is_guest and u.created_at::date = d.day),
 		  (select count(*) from resumes x where x.created_at::date = d.day),
 		  (select count(*) from download_events e where e.created_at::date = d.day)
 		from d order by d.day`, days)
@@ -100,7 +127,7 @@ func (h *Handler) load(r *http.Request) (Stats, error) {
 
 	rec, err := h.db.Query(ctx, `
 		select name, email, email_verified_at is not null, created_at
-		from users order by created_at desc limit 10`)
+		from users where not is_guest order by created_at desc limit 10`)
 	if err != nil {
 		return s, err
 	}

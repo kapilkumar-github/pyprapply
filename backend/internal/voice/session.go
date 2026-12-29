@@ -46,6 +46,8 @@ type Deps struct {
 	LLM     Conductor
 	Persist Persist
 	Log     *slog.Logger
+	// Closing gives the audio of a demo's closing line, made ahead of time. A demo without it ends without a spoken closing.
+	Closing func(ctx context.Context) ([]int16, error)
 }
 
 // Timing can be shortened in tests.
@@ -60,12 +62,13 @@ type Timing struct {
 	RunPoll              time.Duration // how often to look for new code runs
 	Nudge, NudgeGap      time.Duration // quiet for this long gets one gentle prompt; at least this long before the next
 	LimitGrace           time.Duration // longest a reply that is being spoken may run past the time limit
+	DemoClose            time.Duration // a demo says its closing line this long before its end
 }
 
 func DefaultTiming() Timing {
 	return Timing{EndWait: DefaultEndWait, EndWaitLong: DefaultEndWaitLong, BargeIn: 250 * time.Millisecond, BargeThreshold: 0.03,
 		Hold: 60 * time.Second, Tick: time.Second, SaveEvery: 15 * time.Second, ClosingGrace: 20 * time.Second, LimitGrace: 8 * time.Second,
-		RunPoll: 2 * time.Second, ToolQuiet: 4 * time.Second, Nudge: 90 * time.Second, NudgeGap: 2 * time.Minute}
+		RunPoll: 2 * time.Second, ToolQuiet: 4 * time.Second, Nudge: 90 * time.Second, NudgeGap: 2 * time.Minute, DemoClose: interview.DemoCloseAt}
 }
 
 type phase int
@@ -163,6 +166,9 @@ type Session struct {
 	notices  map[string]bool
 	recorded bool      // the running reply was already stored (it was interrupted)
 	limitAt  time.Time // set when the time limit is reached while the interviewer is talking: the end of the grace period
+	// A demo ends at a fixed time. closed is set when its closing line has been sent; the call then ends when that audio has played.
+	closed   bool
+	closingC chan []int16
 }
 
 func NewSession(call interview.Call, in <-chan Inbound, out Sender, d Deps, t Timing) *Session {
@@ -188,9 +194,22 @@ func (s *Session) tokenUse() float64 {
 	return max(float64(s.tokensIn)/float64(in), float64(s.tokensOut)/float64(out))
 }
 
-func (s *Session) elapsed() time.Duration   { return s.used0 + time.Since(s.began) }
-func (s *Session) remaining() time.Duration { return s.limit - s.elapsed() }
-func (s *Session) ms() int                  { return int(time.Since(s.began).Milliseconds()) }
+// demo is true for the public demo, which runs on a fixed deadline set by its first ticket instead of on time spent connected.
+func (s *Session) demo() bool { return s.call.Demo && !s.call.Deadline.IsZero() }
+
+func (s *Session) elapsed() time.Duration {
+	if s.demo() {
+		return min(max(s.limit-time.Until(s.call.Deadline), 0), s.limit)
+	}
+	return s.used0 + time.Since(s.began)
+}
+func (s *Session) remaining() time.Duration {
+	if s.demo() {
+		return time.Until(s.call.Deadline)
+	}
+	return s.limit - s.elapsed()
+}
+func (s *Session) ms() int { return int(time.Since(s.began).Milliseconds()) }
 
 func (s *Session) log() *slog.Logger {
 	if s.d.Log != nil {
@@ -225,11 +244,40 @@ func (s *Session) Run(ctx context.Context) string {
 	tick, save := time.NewTicker(s.t.Tick), time.NewTicker(s.t.SaveEvery)
 	defer tick.Stop()
 	defer save.Stop()
+	// A demo has two clocks of its own: the closing line, and the hard end, which comes whatever is happening.
+	var closeC, stopC <-chan time.Time
+	var closeAt <-chan time.Time
+	if s.demo() {
+		// The closing line is fetched now, ahead of when it is needed. It is normally ready at once (it is made as the service starts).
+		s.closingC = make(chan []int16, 1)
+		go func() {
+			var pcm []int16
+			if s.d.Closing != nil {
+				pcm, _ = s.d.Closing(ctx)
+			}
+			s.closingC <- pcm
+		}()
+		stop := time.NewTimer(max(s.remaining(), 0))
+		defer stop.Stop()
+		stopC = stop.C
+		cl := time.NewTimer(max(s.remaining()-s.t.DemoClose, 0))
+		defer cl.Stop()
+		closeC = cl.C
+	}
 	reason := "disconnected"
 loop:
 	for {
 		select {
 		case <-ctx.Done():
+			break loop
+		case <-stopC:
+			reason = "time"
+			break loop
+		case <-closeC:
+			closeC = nil
+			closeAt = s.demoClose(ctx)
+		case <-closeAt:
+			reason = "time"
 			break loop
 		case m, ok := <-s.in:
 			if !ok {
@@ -446,6 +494,9 @@ func (s *Session) handle(ctx context.Context, m Inbound) string {
 // onArtifact takes a snapshot of a tool. The browser is never trusted: a board is validated and cleaned before it is stored, and code is cut to a size the
 // interviewer can read.
 func (s *Session) onArtifact(f *Frame) {
+	if s.call.Demo && f.Tool != "notes" {
+		return // the demo has no code or whiteboard tool
+	}
 	limit := MaxArtifactJSON
 	if f.Tool == "board" {
 		limit = interview.MaxSceneBytes
@@ -688,6 +739,9 @@ func (s *Session) startReply(ctx context.Context, opening bool) {
 		s.runNext = false
 	}
 	in := TurnInput{System: system, History: append([]Msg(nil), s.history...), Opening: opening}
+	if s.call.Demo {
+		in.OpeningLine = interview.DemoOpeningLine
+	}
 	go s.runReply(rctx, turn, in, opening)
 }
 
@@ -764,7 +818,7 @@ func (s *Session) runReply(ctx context.Context, turn int, in TurnInput, opening 
 				silent = true
 				return ctx.Err()
 			}
-			text = head.String()
+			text = TrimLabel(head.String())
 		} else if silent {
 			return ctx.Err()
 		}
@@ -775,7 +829,7 @@ func (s *Session) runReply(ctx context.Context, turn int, in TurnInput, opening 
 	})
 	if err == nil && !silent {
 		if !decided && head.Len() > 0 { // a reply too short to be the marker
-			for _, p := range sp.Push(head.String()) {
+			for _, p := range sp.Push(TrimLabel(head.String())) {
 				phrases <- p
 			}
 		}
@@ -907,6 +961,9 @@ func (s *Session) onTick(ctx context.Context) string {
 		s.event("nudge", nil)
 		s.startReply(ctx, false)
 	}
+	if s.demo() && rem <= 0 {
+		return "time" // a demo ends on the clock, whatever is happening
+	}
 	if rem <= 0 && s.phase != closing {
 		// Nobody is cut off mid-sentence: if the interviewer is talking, let that reply end, for a few seconds at most.
 		if s.phase != speaking {
@@ -925,10 +982,16 @@ func (s *Session) onTick(ctx context.Context) string {
 // finish ends the call. At the time limit the interviewer says one fixed closing line and nobody is cut off mid-sentence.
 func (s *Session) finish(ctx context.Context, reason string) string {
 	if s.cancelRep != nil {
+		// What the interviewer was saying when the call ended is part of the transcript, as far as it was heard.
+		if spoken := s.heard(); spoken != "" && !s.recorded && reason != "disconnected" {
+			s.history = append(s.history, Msg{Role: "assistant", Text: spoken})
+			s.addTurn("interviewer", spoken, true, s.ms())
+			s.recorded = true
+		}
 		s.cancelRep()
 	}
 	s.endTimer.Stop()
-	if reason == "time" {
+	if reason == "time" && !s.demo() {
 		s.phase = closing
 		s.speakClosing(ctx)
 	}
@@ -971,4 +1034,39 @@ func (s *Session) speakClosing(ctx context.Context) {
 		s.addTurn("interviewer", ClosingLine, false, s.ms())
 		_ = s.send(Frame{Type: MsgCaption, Role: "interviewer", Turn: turn, Text: ClosingLine, Final: true})
 	}
+}
+
+// demoClose runs when a demo has DemoClose left. It stops whatever the interviewer was saying, sends the closing line from the audio made
+// ahead of time, and returns a channel that fires when that audio has played, so the call ends right after the last word. The call
+// can't run past the hard end either way.
+func (s *Session) demoClose(ctx context.Context) <-chan time.Time {
+	if s.phase == closing {
+		return nil
+	}
+	s.interrupt() // keeps what was heard of an unfinished reply
+	s.endTimer.Stop()
+	s.answer = nil
+	s.phase = closing
+	s.closed = true
+	var pcm []int16
+	select {
+	case pcm = <-s.closingC:
+	case <-time.After(max(min(s.remaining()-500*time.Millisecond, 1500*time.Millisecond), 0)): // not ready: end without it, on time
+	}
+	if len(pcm) == 0 {
+		return time.After(0)
+	}
+	s.turn++
+	turn := s.turn
+	_ = s.send(Frame{Type: MsgState, Value: "speaking"})
+	for i := 0; i < len(pcm); i += 4800 {
+		if s.out.SendAudio(turn, pcm[i:min(i+4800, len(pcm))]) != nil {
+			return time.After(0)
+		}
+	}
+	s.history = append(s.history, Msg{Role: "assistant", Text: interview.DemoClosingLine})
+	s.addTurn("interviewer", interview.DemoClosingLine, false, s.ms())
+	_ = s.send(Frame{Type: MsgCaption, Role: "interviewer", Turn: turn, Text: interview.DemoClosingLine, Final: true})
+	play := time.Duration(len(pcm)) * time.Second / time.Duration(s.d.TTS.SampleRate())
+	return time.After(min(play+300*time.Millisecond, max(s.remaining()-200*time.Millisecond, 0)))
 }

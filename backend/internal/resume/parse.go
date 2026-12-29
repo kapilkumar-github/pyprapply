@@ -24,6 +24,45 @@ type parseInput struct {
 	Data        string `json:"data"` // base64
 }
 
+// ReadUpload reads an uploaded resume from a request body: PDF, Word or text, under 3 MB. It writes the error response itself and returns false
+// when the upload can't be used. The public demo page takes uploads through it too, so both accept the same files.
+func ReadUpload(w http.ResponseWriter, r *http.Request) (resumeparse.Document, bool) {
+	var in parseInput
+	if !httpx.DecodeJSONLimit(w, r, &in, int64(base64.StdEncoding.EncodedLen(maxUploadBytes)+4096)) {
+		return resumeparse.Document{}, false
+	}
+	kind := resumeparse.Kind(in.FileName, in.ContentType)
+	if kind == "" {
+		httpx.WriteValidation(w, map[string]string{"file": "Upload a PDF, Word (.docx) or text file."})
+		return resumeparse.Document{}, false
+	}
+	data, err := base64.StdEncoding.DecodeString(in.Data)
+	if err != nil || len(data) == 0 {
+		httpx.WriteValidation(w, map[string]string{"file": "That file couldn't be read."})
+		return resumeparse.Document{}, false
+	}
+	if len(data) > maxUploadBytes {
+		httpx.WriteValidation(w, map[string]string{"file": "Upload a file under 3 MB."})
+		return resumeparse.Document{}, false
+	}
+	return resumeparse.Document{Name: in.FileName, MIME: kind, Data: data}, true
+}
+
+// ParseUpload reads a document with the parser, sanitises what came back, and says ErrUnreadable when there is no resume text in it.
+func ParseUpload(parser resumeparse.Parser, doc resumeparse.Document) (resumeparse.Parsed, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), parseTimeout)
+	defer cancel()
+	parsed, err := parser.Parse(ctx, doc)
+	if err != nil {
+		return parsed, err
+	}
+	parsed = resumeparse.Sanitize(parsed)
+	if parsed.Empty() {
+		return parsed, resumeparse.ErrUnreadable
+	}
+	return parsed, nil
+}
+
 // startImport validates an uploaded resume (PDF, DOCX or text) and starts extracting its fields.
 // Nothing is stored: the web app maps the result and creates the resume.
 func (h *Handler) startImport(w http.ResponseWriter, r *http.Request) {
@@ -36,43 +75,19 @@ func (h *Handler) startImport(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many uploads. Try again in an hour.")
 		return
 	}
-	var in parseInput
-	if !httpx.DecodeJSONLimit(w, r, &in, int64(base64.StdEncoding.EncodedLen(maxUploadBytes)+4096)) {
+	doc, ok := ReadUpload(w, r)
+	if !ok {
 		return
 	}
-	kind := resumeparse.Kind(in.FileName, in.ContentType)
-	if kind == "" {
-		httpx.WriteValidation(w, map[string]string{"file": "Upload a PDF, Word (.docx) or text file."})
-		return
-	}
-	data, err := base64.StdEncoding.DecodeString(in.Data)
-	if err != nil || len(data) == 0 {
-		httpx.WriteValidation(w, map[string]string{"file": "That file couldn't be read."})
-		return
-	}
-	if len(data) > maxUploadBytes {
-		httpx.WriteValidation(w, map[string]string{"file": "Upload a file under 3 MB."})
-		return
-	}
-
-	doc := resumeparse.Document{Name: in.FileName, MIME: kind, Data: data}
-	httpx.Event(r.Context(), h.log, "resume.import_started", "mime", kind, "file_bytes", len(data))
+	httpx.Event(r.Context(), h.log, "resume.import_started", "mime", doc.MIME, "file_bytes", len(doc.Data))
 	id := h.imports.Go(user.ID, func() (resumeparse.Parsed, error) { return h.runImport(user.ID, doc) })
 	httpx.WriteJSON(w, http.StatusAccepted, map[string]string{"id": id})
 }
 
 // runImport parses doc in the background; slow free models are why it isn't done in the request.
 func (h *Handler) runImport(userID string, doc resumeparse.Document) (resumeparse.Parsed, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), parseTimeout)
-	defer cancel()
 	start := time.Now()
-	parsed, err := h.parser.Parse(ctx, doc)
-	if err == nil {
-		parsed = resumeparse.Sanitize(parsed)
-		if parsed.Empty() {
-			err = resumeparse.ErrUnreadable
-		}
-	}
+	parsed, err := ParseUpload(h.parser, doc)
 	if err != nil && !errors.Is(err, resumeparse.ErrUnreadable) {
 		h.log.Error("resume parse failed", "user", userID, "kind", doc.MIME, "err", err)
 	} else {

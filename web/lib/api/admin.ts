@@ -73,6 +73,8 @@ export type AdminWatch = {
   ends: { name: string; count: number }[]
   errors: { name: string; count: number }[]
   reports: { name: string; count: number }[]
+  /** The public demo page, as its own total. It is left out of every other number. */
+  demo: { starts: number; completed: number; uploads: number; minutes: number; costUsd: number }
   updatedAt: string
 }
 

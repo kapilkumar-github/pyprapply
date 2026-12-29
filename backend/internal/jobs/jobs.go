@@ -85,3 +85,12 @@ func (s *Store[T]) Get(id, owner string) (Job[T], bool) {
 	}
 	return e.Job, true
 }
+
+// Discard forgets owner's job now, so its result doesn't wait out the TTL in memory.
+func (s *Store[T]) Discard(id, owner string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e := s.jobs[id]; e != nil && e.owner == owner {
+		delete(s.jobs, id)
+	}
+}

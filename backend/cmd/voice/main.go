@@ -66,6 +66,7 @@ func run(log *slog.Logger) error {
 	srv := &voice.Server{Store: &interview.Store{DB: pool, Ledger: &credits.Ledger{DB: pool, Cfg: credits.Config{FreeMonthly: cfg.CreditsFreeMonthly, DailyMax: cfg.CreditsDailyMax, PerMinute: cfg.CreditsPerMinute, MinStart: 3}},
 		Budget: &credits.Budget{DB: pool, Cap: cfg.InterviewDailyBudget}}, Engines: engines, Log: log, Origins: []string{cfg.AppURL}, MaxCalls: maxCalls,
 		Version: env("VOICE_VERSION", "dev")}
+	go srv.WarmDemo(ctx)
 	hs := &http.Server{Addr: env("VOICE_ADDR", "127.0.0.1:8082"), Handler: srv.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	errCh := make(chan error, 1)
 	go func() { errCh <- hs.ListenAndServe() }()

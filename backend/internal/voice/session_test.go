@@ -779,3 +779,40 @@ func TestStripMarkers(t *testing.T) {
 		t.Errorf("%q %q %v", text, tool, hint)
 	}
 }
+
+func TestALabelAtTheStartOfAReplyIsNotSpoken(t *testing.T) {
+	for in, want := range map[string]string{
+		"Interviewer: Good, tell me more.":   "Good, tell me more.",
+		"  AI : Right.":                      "Right.",
+		"Hiring manager: Thanks.":            "Thanks.",
+		"Tell me about an interviewer: you.": "Tell me about an interviewer: you.",
+		"Interview went well.":               "Interview went well.",
+	} {
+		if got := TrimLabel(in); got != want {
+			t.Errorf("TrimLabel(%q) = %q, want %q", in, got, want)
+		}
+	}
+	r := newRig(t, 900, &FakeConductor{Script: []string{"Interviewer: Welcome. Tell me about yourself."}}, &FakeTranscriber{}, FakeSynth{})
+	r.wait("the opening", r.turns(1))
+	if got := r.st.turnTexts()[0]; got != "interviewer: Welcome. Tell me about yourself." {
+		t.Errorf("stored %q", got)
+	}
+}
+
+func TestEndingMidSentenceKeepsWhatWasHeard(t *testing.T) {
+	r := newRig(t, 900, &FakeConductor{Script: []string{"Welcome to the interview. Tell me about the project you are proudest of, and what you did yourself, in detail."}}, &FakeTranscriber{}, FakeSynth{Pace: 15 * time.Millisecond})
+	r.wait("speaking", func() bool { return r.out.audioFor(1) > 20000 })
+	r.in <- Inbound{Frame: &Frame{Type: MsgEnd}}
+	if reason := <-r.done; reason != "user" {
+		t.Fatalf("reason %q", reason)
+	}
+	got := r.st.turnTexts()
+	if len(got) != 1 || !strings.HasPrefix(got[0], "interviewer: Welcome") {
+		t.Fatalf("the words heard before the end weren't kept: %q", got)
+	}
+	r.st.mu.Lock()
+	defer r.st.mu.Unlock()
+	if !r.st.turns[0].Interrupted {
+		t.Error("a sentence cut short by the end should be marked as interrupted")
+	}
+}

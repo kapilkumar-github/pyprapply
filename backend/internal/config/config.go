@@ -47,7 +47,13 @@ type Config struct {
 	CreditsPerMinute     int
 	InterviewDailyBudget float64 // USD a day for free interviews; 0 turns the limit off
 	InterviewMaxPriceIn  float64 // USD per million prompt tokens: the price ceiling sent to OpenRouter
-	InterviewMaxPriceOut float64
+	// The public demo interview (docs/ai-interviewer.md, "Demo"). Off unless DemoEnabled is true.
+	DemoEnabled bool
+	// DemoOwnerEmail is whose resume the demo uses, DemoResumeID pins one of that account's resumes, and VoiceHealthURL is the voice
+	// service's /healthz for the "offline" check. All of them are settings, never code: the repository is public.
+	DemoOwnerEmail, DemoResumeID, VoiceHealthURL                                                                      string
+	DemoMaxConcurrent, DemoPerVisitorDay, DemoPerIPDay, DemoUploadsPerVisitorDay, DemoStartsPerDay, DemoUploadsPerDay int
+	InterviewMaxPriceOut                                                                                              float64
 }
 
 func Load() (Config, error) {
@@ -117,6 +123,24 @@ func Load() (Config, error) {
 		v, err := strconv.ParseFloat(envOr(n.key, n.def), 64)
 		if err != nil || v < 0 {
 			return c, errors.New(n.key + " must be a number")
+		}
+		*n.dst = v
+	}
+	demo, err := strconv.ParseBool(envOr("DEMO_ENABLED", "false"))
+	if err != nil {
+		return c, errors.New("DEMO_ENABLED must be true or false")
+	}
+	c.DemoEnabled = demo
+	c.DemoOwnerEmail, c.DemoResumeID, c.VoiceHealthURL = strings.TrimSpace(os.Getenv("DEMO_OWNER_EMAIL")), strings.TrimSpace(os.Getenv("DEMO_RESUME_ID")), os.Getenv("VOICE_HEALTH_URL")
+	for _, n := range []struct {
+		key string
+		def int
+		dst *int
+	}{{"DEMO_MAX_CONCURRENT", 1, &c.DemoMaxConcurrent}, {"DEMO_PER_VISITOR_DAY", 3, &c.DemoPerVisitorDay}, {"DEMO_PER_IP_DAY", 10, &c.DemoPerIPDay},
+		{"DEMO_UPLOADS_PER_VISITOR_DAY", 2, &c.DemoUploadsPerVisitorDay}, {"DEMO_STARTS_PER_DAY", 50, &c.DemoStartsPerDay}, {"DEMO_UPLOADS_PER_DAY", 30, &c.DemoUploadsPerDay}} {
+		v, err := strconv.Atoi(envOr(n.key, strconv.Itoa(n.def)))
+		if err != nil || v < 0 {
+			return c, errors.New(n.key + " must be a whole number")
 		}
 		*n.dst = v
 	}

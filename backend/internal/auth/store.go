@@ -63,7 +63,7 @@ func (s PGStore) CreateUser(ctx context.Context, name, email, hash string) (User
 func (s PGStore) UserByEmail(ctx context.Context, email string) (User, string, error) {
 	var hash string
 	u, err := scanUser(s.DB.QueryRow(ctx,
-		`select `+userColumns+`, u.password_hash from users u where u.email = $1`, email), &hash)
+		`select `+userColumns+`, u.password_hash from users u where u.email = $1 and not u.is_guest`, email), &hash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, "", ErrNotFound
 	}
@@ -73,7 +73,7 @@ func (s PGStore) UserByEmail(ctx context.Context, email string) (User, string, e
 func (s PGStore) UserBySession(ctx context.Context, tokenHash []byte, now time.Time) (User, error) {
 	u, err := scanUser(s.DB.QueryRow(ctx,
 		`select `+userColumns+` from sessions s join users u on u.id = s.user_id
-		 where s.token_hash = $1 and s.expires_at > $2`, tokenHash, now))
+		 where s.token_hash = $1 and s.expires_at > $2 and not u.is_guest`, tokenHash, now))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrNotFound
 	}
@@ -81,8 +81,9 @@ func (s PGStore) UserBySession(ctx context.Context, tokenHash []byte, now time.T
 }
 
 func (s PGStore) CreateSession(ctx context.Context, userID string, tokenHash []byte, expiresAt time.Time) error {
+	// A guest (the public demo's temporary user) never signs in: no session is made for it, whatever asks.
 	_, err := s.DB.Exec(ctx,
-		`insert into sessions (token_hash, user_id, expires_at) values ($1, $2, $3)`, tokenHash, userID, expiresAt)
+		`insert into sessions (token_hash, user_id, expires_at) select $1, id, $3 from users where id = $2 and not is_guest`, tokenHash, userID, expiresAt)
 	return err
 }
 

@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   description: "What pypr collects, why, and what it never does.",
 }
 
-const UPDATED = "26 December 2026"
+const UPDATED = "29 December 2026"
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -59,6 +59,18 @@ export default function PrivacyPage() {
             <li><strong>Your camera</strong>, if you turn it on, only shows you to yourself. The video stays in your browser. It is never sent, recorded or analysed.</li>
             <li><strong>Usage records:</strong> for each interview we keep how many minutes it used and the number and cost of model calls, so we can apply the monthly allowance and our daily limits.</li>
             <li><strong>Delete it:</strong> deleting an interview removes its transcript, notes, timing details and feedback. The minutes it used stay counted in your allowance.</li>
+          </ul>
+        </Section>
+
+        <Section title="The public demo interview">
+          <p>The demo page (<Link href="/demo-interview" className="underline underline-offset-4">/demo-interview</Link>) is a two-minute mock interview you can try with no account.</p>
+          <ul>
+            <li><strong>A cookie:</strong> one cookie of its own, used only by the demo, that lasts a day. It holds a random code, and we keep only a fingerprint of it, so we can count how many demos one browser has started. It does not sign you in.</li>
+            <li><strong>Your network address:</strong> we keep a keyed fingerprint of it, not the address, for two days, to limit how many demos one network can start. We also keep daily totals: how many demos and uploads, the minutes spoken and what the models cost. They identify no one.</li>
+            <li><strong>A resume you upload</strong> is not saved. It is read once; only the text of your work, without your email address, phone number, links and address, is kept for the interview, and it is deleted when the call ends.</li>
+            <li><strong>Your voice</strong> is processed on our server and is not stored. The text of your answers, your notes and the work on the resume go to a language model through OpenRouter, as in a signed-in interview.</li>
+            <li><strong>The transcript and your notes</strong> belong to a temporary guest, and are deleted within an hour of the call ending. A guest you never used is deleted within a day. There is no written feedback.</li>
+            <li><strong>The sample resume</strong> belongs to the person who runs this site. You can talk about the work on it. The interviewer is told not to give out their contact details, and they are never sent to the interviewer or to your browser.</li>
           </ul>
         </Section>
 
